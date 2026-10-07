@@ -1,0 +1,455 @@
+# HeCBench Serial Reference Ports — Agent Instructions (Codex)
+
+> **Which file to read.** This run-book is for Codex agents creating or
+> repairing **serial reference implementations** in `src/<bench>-serial/`.
+> It is intentionally scoped to plain C/C++ CPU programs. Do not create,
+> repair, or extend Julia, Triton, Mojo, Rust, HIP, SYCL, CUDA, or OpenMP
+> ports unless the user explicitly changes the scope.
+
+This document is the run-book for the next Codex-driven agent that continues
+the HeCBench serial-reference effort. Read it end-to-end before doing
+anything else. The goal is not speed or cleverness: the serial program is the
+accuracy reference used to test other languages and accelerator backends.
+
+After each completed serial port, write a local context checkpoint under
+`${STATE}/porting_logs/<bench>-serial/` before starting another benchmark.
+Do **not** ask the user to run a remote/platform context compression task.
+
+## Codex context hygiene — avoid remote compaction
+
+Codex remote context compaction has been observed to be unreliable for this
+project. Treat remote compaction as unavailable. The workflow must be
+recoverable from local files plus git history, not from a long chat
+transcript.
+
+Operational rules:
+
+* The required benchmark lifecycle is: **translate -> build -> run ->
+  verify -> accuracy check -> record -> commit -> move to the next
+  benchmark**. Do not start the next benchmark in the same worker until the
+  current benchmark has either been committed as passing or recorded as
+  deferred/in-flight with a concrete reason.
+* Default to one serial benchmark per agent. If the user explicitly asks for
+  parallel agent work, split the worklist across agents with disjoint
+  `src/<bench>-serial/` directories. Multiple subagents may translate
+  different benchmarks at the same time, but each subagent must still follow
+  the full lifecycle above for every benchmark it owns.
+* Before reading or pasting large outputs, write them to
+  `${STATE}/logs/*.log` and summarize only the decisive lines in chat.
+* Do not paste full source files, full build logs, or full verification logs
+  into the conversation unless a short excerpt is needed.
+* If context is getting long before the port is done, write
+  `${STATE}/porting_logs/<bench>-serial/context_checkpoint_inflight.md`
+  with current files changed, commands run, failing error, and the next
+  concrete step. Continue from that file.
+
+## 0. Restart scope — keep existing serial ports
+
+Every `src/*-serial/` directory already present may have been produced by
+another agent. **Do not re-do it, delete it, or overwrite it** unless the
+user explicitly asks for a repair.
+
+Concretely:
+
+* Generate the worklist from the file tree and skip benchmarks that already
+  have a serial sibling.
+* If you re-run verification on an existing serial port and it fails, record
+  the failure under
+  `${STATE}/porting_logs/<bench>-serial/reverify_YYYY-MM-DD.md` and flag it.
+  Do not rewrite an existing port unless asked.
+* Every serial port you produce gets `"target": "serial"` and
+  `"driver": "codex"` in its `manifest.json`.
+* Existing non-serial implementations are reference material. They are not
+  targets for modification during this pass.
+
+## 1. Goal in one paragraph
+
+For each HeCBench benchmark, create a deterministic `src/<bench>-serial/`
+implementation written as a plain C or C++ CPU program. The serial version
+must preserve the benchmark's input contract, output contract, numerical
+semantics, and self-check behavior so it can serve as the ground-truth
+accuracy reference for other language/backend ports. Prefer deriving the
+serial code by stripping OpenMP pragmas and target/offload constructs from
+`src/<bench>-omp/` when that produces equivalent single-threaded code. When
+the OpenMP implementation is not a clean source of truth, inspect the CUDA,
+HIP, SYCL, or original reference implementation and write a direct serial
+equivalent.
+
+## 2. Current state — what exists
+
+### 2.0 The `${STATE}` directory
+
+Use a fixed local state directory:
+
+```bash
+export STATE="${PORTING_STATE_DIR:-$PWD/.porting-state}"
+mkdir -p "$STATE"/{logs,porting_logs}
+```
+
+`.porting-state/` should not be staged. Contents you write there:
+
+* `${STATE}/logs/*.log` — build/run/verify stdout and stderr.
+* `${STATE}/porting_logs/<bench>-serial/` — prompts, errors, manifest, and
+  checkpoints for each serial port.
+* `${STATE}/{cuda,omp,serial}.txt` — worklist snapshots.
+* `${STATE}/serial_missing.txt`, `${STATE}/batch_A_serial.txt`,
+  `${STATE}/batch_B_serial.txt`, `${STATE}/serial_deferred.txt` — serial
+  worklists and skips.
+
+### 2.1 Repository conventions
+
+Ground truth is the file tree. Verify before trusting any stale notes.
+
+* Existing serial ports live in `src/*-serial/`.
+* OpenMP implementations live in `src/*-omp/` and are usually the best
+  starting point because a serial program can often be produced by removing
+  `#pragma omp ...`, OpenMP headers, target mapping, device allocation, and
+  parallel runtime assumptions.
+* CUDA implementations live in `src/*-cuda/` and are often the clearest
+  semantic spec for kernel behavior and expected output.
+* Benchmark metadata lives in `benchmarks.yaml`. Preserve test arguments,
+  success regex expectations, and timeout assumptions.
+* Repo-wide build/run helpers are in `tools/` and CMake files at the repo
+  root. Use local `make -C src/<bench>-serial run` first, then broader
+  verifier tooling if available for `serial`.
+
+## 3. Scope — serial coverage for the benchmark catalogue
+
+Create serial ports for benchmarks that have CUDA or OpenMP implementations
+but no `src/<bench>-serial/` directory.
+
+Regenerate the worklist every time:
+
+```bash
+ls src/*-cuda -d 2>/dev/null | xargs -n1 basename | sed 's/-cuda$//' | sort > ${STATE}/cuda.txt
+ls src/*-omp  -d 2>/dev/null | xargs -n1 basename | sed 's/-omp$//'  | sort > ${STATE}/omp.txt
+ls src/*-serial -d 2>/dev/null | xargs -n1 basename | sed 's/-serial$//' | sort > ${STATE}/serial.txt
+
+comm -23 ${STATE}/omp.txt ${STATE}/serial.txt > ${STATE}/serial_missing_from_omp.txt
+comm -23 ${STATE}/cuda.txt ${STATE}/serial.txt > ${STATE}/serial_missing_from_cuda.txt
+sort -u ${STATE}/serial_missing_from_omp.txt ${STATE}/serial_missing_from_cuda.txt > ${STATE}/serial_missing.txt
+
+wc -l ${STATE}/serial_missing.txt
+```
+
+Prioritize benchmarks with an OpenMP source first. They are usually the
+lowest-risk serial translations.
+
+### 3.1 Prioritization
+
+Do not walk alphabetically. Rank by likelihood of producing a trustworthy
+reference quickly:
+
+1. **Batch A — strip-pragmas candidates.** One or two `.cpp`/`.c` files,
+   OpenMP implementation exists, no external libraries, and the main
+   computation is ordinary loops plus `#pragma omp ...`.
+2. **Batch B — self-verifying candidates.** Sources contain `PASS`, `FAIL`,
+   `compare_results`, `verify`, checksum, or explicit CPU reference logic.
+3. **Batch C — CUDA-derived serial.** No useful OMP source, but CUDA source
+   is small and the kernel maps cleanly to nested CPU loops.
+4. **Batch D — deferred.** Requires unavailable data, external native
+   libraries, complex vendor-library behavior without a CPU equivalent, or a
+   nontrivial algorithm reconstruction that cannot be verified.
+
+Suggested Batch A generator:
+
+```bash
+for b in $(cat ${STATE}/serial_missing.txt); do
+  [ -d "src/${b}-omp" ] || continue
+  files=$(find "src/${b}-omp" -maxdepth 1 \( -name '*.cpp' -o -name '*.c' -o -name '*.h' \) | wc -l)
+  ext=$(grep -lE 'boost|gsl|gdal|mpi|nccl|ccl|bz2|cublas|cufft|curand|cusparse|cudnn' src/${b}-omp/* 2>/dev/null | wc -l)
+  [ "$files" -le 4 ] && [ "$ext" = 0 ] && echo "$b"
+done > ${STATE}/batch_A_serial.txt
+```
+
+## 4. The serial porting loop
+
+Work one benchmark at a time unless the user explicitly requested parallel
+agents.
+
+### 4.0 Parallel subagent mode
+
+Use parallel subagents when the user asks for simultaneous translation work.
+The coordinator remains responsible for final review and repository state.
+
+Rules for parallel work:
+
+* Assign each subagent a small, disjoint benchmark set. Each subagent owns
+  only its assigned `src/<bench>-serial/` directories and matching
+  `${STATE}/porting_logs/<bench>-serial/` paths.
+* Tell every subagent it is not alone in the codebase. It must not revert,
+  overwrite, or reformat unrelated files or benchmarks owned by another
+  worker.
+* A subagent may translate, build, run, and perform local verification for
+  its assigned benchmarks.
+* The coordinator reviews returned changes, reruns or audits final
+  verification and accuracy checks, then commits each passing benchmark.
+* Do not commit a benchmark until translation, verification, accuracy check,
+  manifest, and checkpoint are complete.
+* Failed or oversized benchmarks must not block the whole batch. Record an
+  in-flight checkpoint or deferred reason, then continue with other assigned
+  benchmarks.
+
+### 4.1 Bootstrap the serial directory
+
+Create:
+
+```text
+src/<bench>-serial/
+  Makefile
+  CMakeLists.txt
+  main.c or main.cpp
+```
+
+Use the existing serial directories as style references. Keep filenames
+simple unless the source benchmark requires helpers.
+
+Read in this order:
+
+1. `src/<bench>-omp/` if it exists.
+2. `src/<bench>-cuda/` for authoritative kernel semantics.
+3. `src/<bench>-hip/` and `src/<bench>-sycl/` only when they clarify
+   behavior.
+4. `benchmarks.yaml` for default test arguments and expected output regex.
+
+### 4.2 Translation rules
+
+The serial implementation must be plain C/C++:
+
+* Prefer C++ only when the source benchmark is already C++ or uses helpers
+  that make C++ simpler. Avoid advanced C++ features.
+* Do not introduce templates, metaprogramming, ranges, coroutines, custom
+  allocators, complex class hierarchies, concurrency, OpenMP, SIMD
+  intrinsics, TBB, CUDA/HIP/SYCL headers, or accelerator runtime calls.
+* Use simple arrays, `std::vector`, `malloc/free`, `new/delete`, loops,
+  `struct`, small helper functions, and standard headers.
+* Compile with `g++` or `gcc`. Do not require GPU toolchains.
+* Preserve deterministic initialization, random seeds, input parsing, output
+  labels, and validation tolerances.
+* Preserve the benchmark's observable stdout except for timing labels that
+  clearly refer to GPU/offload. If the original prints `PASS`/`FAIL`, the
+  serial version must too.
+* If the OpenMP version has reductions, atomics, critical sections, or
+  parallel loop scheduling, replace them with straightforward sequential
+  logic that has equivalent mathematical semantics.
+* If the OpenMP version uses `#pragma omp target`, `map`, `teams`,
+  `distribute`, or `parallel for`, remove the pragmas and keep the loop
+  bodies. Replace device buffers with ordinary host buffers.
+* If the CUDA version uses thread/block indices, convert them to explicit
+  nested loops over the same logical index space. Preserve boundary checks.
+* If the CUDA version relies on atomics, implement the equivalent sequential
+  update in the same order when the order matters. If order does not matter,
+  document that the serial result is mathematically equivalent.
+
+### 4.3 Makefile skeleton
+
+Use this as the default and adjust only when the benchmark needs extra
+source files or libraries already present in the repo:
+
+```make
+CC        ?= g++
+OPTIMIZE  ?= yes
+DEBUG     ?= no
+LAUNCHER  ?=
+
+program = main
+source  = main.cpp
+obj     = main.o
+
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
+
+ifeq ($(DEBUG),yes)
+  CFLAGS += -g
+endif
+ifeq ($(OPTIMIZE),yes)
+  CFLAGS += -O3
+endif
+
+LDFLAGS :=
+
+$(program): $(obj)
+	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
+
+%.o: %.cpp
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(program) $(obj)
+
+run: $(program)
+	$(LAUNCHER) ./$(program) <args>
+```
+
+Use `.c` and `gcc` only when the source is naturally C and no C++ library is
+needed.
+
+### 4.4 CMakeLists skeleton
+
+Follow the simple local pattern used by existing serial ports:
+
+```cmake
+add_executable(<bench>-serial main.cpp)
+```
+
+If the surrounding CMake tree expects a different target naming convention,
+match the nearest existing `src/*-serial/CMakeLists.txt`.
+
+### 4.5 Timing
+
+Serial ports are primarily accuracy references. Timing is secondary.
+
+If the benchmark's tooling expects a timing regex in `benchmarks.yaml`, print
+a compatible final timing line after the computation. Rename GPU-specific
+labels only when the original label would be misleading, but keep enough of
+the string shape for the parser when practical.
+
+Use `std::chrono::steady_clock` in C++ or `clock_gettime`/`gettimeofday` in
+C. Do not include setup, file I/O, or verification in the timed region if
+the CUDA/OMP benchmark times only the kernel/computation.
+
+### 4.6 Verification
+
+A serial port is not complete until it passes all available checks:
+
+1. Build:
+   ```bash
+   make -C src/<bench>-serial clean
+   make -C src/<bench>-serial
+   ```
+2. Native run:
+   ```bash
+   make -C src/<bench>-serial run
+   ```
+3. Cross-model check against at least one existing implementation:
+   ```bash
+   python3 tools/verify_coverage.py <bench> --models serial,omp --only-existing
+   ```
+   If no OMP implementation exists, use CUDA:
+   ```bash
+   python3 tools/verify_coverage.py <bench> --models serial,cuda --only-existing
+   ```
+
+When `verify_coverage.py` does not support `serial` for a benchmark, compare
+stdout manually with the canonical rules used by the verifier: ignore timing
+lines, keep `PASS`/`FAIL`, and compare deterministic numeric/result lines.
+Record the manual comparison in the manifest notes.
+
+For floating-point results, use the tolerance already used by the source
+benchmark. If none exists, use:
+
+```text
+abs(actual - expected) <= 1e-3 * max(1, abs(expected))
+```
+
+Document any tolerance you introduce.
+
+### 4.7 Commit gate
+
+After verification and accuracy checks pass:
+
+1. Write or update
+   `${STATE}/porting_logs/<bench>-serial/manifest.json`.
+2. Write
+   `${STATE}/porting_logs/<bench>-serial/context_checkpoint_NN.md`.
+3. Inspect `git status --short` and stage only files for the completed
+   benchmark plus intentional metadata updates.
+4. Commit before moving to the next benchmark.
+
+Use one commit per completed benchmark unless the user explicitly requests a
+different commit strategy. The commit subject should name the benchmark and
+target, for example:
+
+```text
+Add serial reference for bfs
+```
+
+## 5. Error taxonomy — record every hit
+
+Every failed iteration must be classified into exactly one bucket and
+recorded under `${STATE}/porting_logs/<bench>-serial/`.
+
+| Code | Bucket | Meaning |
+|------|--------|---------|
+| **B1** | Build: missing toolchain | Required host compiler or checked-in helper missing. |
+| **B2** | Build: syntax/type mismatch | C/C++ compile error, bad include, or type mismatch. |
+| **B3** | Build: unresolved symbol | Missing helper, wrong linkage, or stale API use. |
+| **R1** | Runtime: crash/abort | Segfault, assertion, invalid allocation, or abort. |
+| **R2** | Runtime: wrong output shape | Runs but stdout labels/line counts differ from reference. |
+| **R3** | Runtime: hang/timeout | Input size or loop translation causes timeout. |
+| **N1** | Numerical: FAIL emitted | Serial self-check says `FAIL`. |
+| **N2** | Numerical: cross-model mismatch | Serial passes locally but disagrees with CUDA/OMP. |
+| **N3** | Numerical: tolerated drift | Differences are within documented tolerance. |
+| **S1** | Semantic: wrong algorithm | Translation dropped or changed part of the computation. |
+| **S2** | Semantic: wrong timed region | Timed region does not match source computation. |
+| **P1** | Portability compromise | Deliberate documented serial deviation. |
+| **T1** | Tooling: verifier bug | Failure is in repo tooling, not the serial port. |
+
+## 6. What to record
+
+For every serial port, create:
+
+```text
+${STATE}/porting_logs/<bench>-serial/
+    prompt_01.md
+    response_01.md
+    error_01.md
+    tag_01
+    prompt_02.md
+    ...
+    manifest.json
+    context_checkpoint_01.md
+```
+
+`manifest.json` shape:
+
+```json
+{
+  "bench": "bfs",
+  "target": "serial",
+  "driver": "codex",
+  "driver_version": "codex-cli-<version>",
+  "source_reference": "omp",
+  "iterations": 2,
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "tokens_cached": 0,
+  "wall_time_s": 0,
+  "error_tags": ["B2", "N2"],
+  "final_status": "pass",
+  "notes": "Tolerance, source mapping, or manual verification details."
+}
+```
+
+After a completed port, write
+`${STATE}/porting_logs/<bench>-serial/context_checkpoint_NN.md` with:
+
+* completed benchmark and target;
+* commit SHA and commit subject, if committed;
+* files added or changed;
+* source implementation used as reference (`omp`, `cuda`, etc.);
+* semantic deviations, if any;
+* build/run/verify commands and final results;
+* manifest path and error tags;
+* worklist updates;
+* unrelated dirty worktree files intentionally left alone.
+
+## 7. Completion criteria
+
+A benchmark is complete when all of these are true:
+
+* `src/<bench>-serial/` exists with `Makefile`, `CMakeLists.txt`, and source.
+* The program builds with a host compiler only.
+* `make -C src/<bench>-serial run` succeeds with the benchmark's standard
+  arguments.
+* The output preserves the benchmark's success/failure semantics.
+* Cross-model verification against OMP or CUDA passes, or a documented
+  manual comparison is recorded when tooling cannot compare `serial`.
+* Accuracy has been checked against the best available source reference,
+  with tolerance documented for floating-point results.
+* `${STATE}/porting_logs/<bench>-serial/manifest.json` and a context
+  checkpoint exist.
+* The completed benchmark has been committed, unless the user explicitly
+  asked for local-only work.
+
+The serial version is a reference implementation. Prefer readable,
+deterministic, obviously correct code over micro-optimizations.
