@@ -91,10 +91,68 @@ mkdir -p "$STATE"/{logs,porting_logs}
 * `${STATE}/logs/*.log` — build/run/verify stdout and stderr.
 * `${STATE}/porting_logs/<bench>-serial/` — prompts, errors, manifest, and
   checkpoints for each serial port.
+* `${STATE}/serial_progress.tsv` — restartable global progress ledger. One
+  row per attempted benchmark.
+* `${STATE}/serial_batch_state.md` — human-readable coordinator checkpoint
+  for active workers, assignments, completed commits, deferred benchmarks,
+  and the next benchmark to assign.
 * `${STATE}/{cuda,omp,serial}.txt` — worklist snapshots.
 * `${STATE}/serial_missing.txt`, `${STATE}/batch_A_serial.txt`,
   `${STATE}/batch_B_serial.txt`, `${STATE}/serial_deferred.txt` — serial
   worklists and skips.
+
+### 2.2 Restartable tracking
+
+The workflow must be restartable at any time from local files. Before
+assigning work, creating a port, committing a benchmark, or ending a session,
+update the tracking files below.
+
+`${STATE}/serial_progress.tsv` is append-or-update state with this tab-
+separated header:
+
+```text
+bench	status	owner	source_reference	manifest	checkpoint	commit	updated_at	notes
+```
+
+Allowed `status` values:
+
+* `queued` — selected for the current batch, not yet assigned.
+* `assigned` — owned by a worker but no result returned yet.
+* `in_progress` — source files exist but verification is incomplete.
+* `verified` — build/run/accuracy checks passed, awaiting coordinator commit.
+* `committed` — benchmark commit exists; include the commit SHA.
+* `deferred` — blocked or too complex; include the concrete reason in notes.
+* `failed` — attempted and currently failing; include error tag and next step.
+
+`${STATE}/serial_batch_state.md` should contain:
+
+* current target batch, including the exact benchmark list;
+* active worker assignments and owned directories;
+* completed benchmark commits;
+* verified-but-uncommitted benchmarks;
+* deferred or failed benchmarks with the next action;
+* unrelated dirty worktree entries intentionally ignored;
+* the next unassigned benchmark index.
+
+Each per-benchmark checkpoint must be written even when the port is deferred
+or still failing. If a session stops in the middle of a benchmark, write
+`${STATE}/porting_logs/<bench>-serial/context_checkpoint_inflight.md` and
+mark the global ledger `in_progress` or `failed`.
+
+Restart procedure:
+
+1. Read `AGENT_INSTRUCTIONS_CODEX_serial`.
+2. Set `STATE` and read `${STATE}/serial_batch_state.md` plus
+   `${STATE}/serial_progress.tsv` if they exist.
+3. Run `git status --short` and identify unrelated pre-existing dirt.
+4. Regenerate the file-tree worklists in §3.
+5. Treat `committed` benchmarks and existing `src/<bench>-serial/`
+   directories as done unless the user explicitly asks for repair.
+6. Resume `verified` benchmarks by rerunning a focused build/run check and
+   committing them.
+7. Resume `in_progress`/`failed` benchmarks from their local checkpoints, or
+   defer them with a reason if they would block the batch.
+8. Assign only benchmarks not already owned by another active worker.
 
 ### 2.1 Repository conventions
 
@@ -177,6 +235,8 @@ Rules for parallel work:
 * Assign each subagent a small, disjoint benchmark set. Each subagent owns
   only its assigned `src/<bench>-serial/` directories and matching
   `${STATE}/porting_logs/<bench>-serial/` paths.
+* Record every assignment in `${STATE}/serial_progress.tsv` as `assigned`
+  and in `${STATE}/serial_batch_state.md` before launching the worker.
 * Tell every subagent it is not alone in the codebase. It must not revert,
   overwrite, or reformat unrelated files or benchmarks owned by another
   worker.
@@ -186,6 +246,8 @@ Rules for parallel work:
   verification and accuracy checks, then commits each passing benchmark.
 * Do not commit a benchmark until translation, verification, accuracy check,
   manifest, and checkpoint are complete.
+* After a worker returns, mark each benchmark `verified`, `deferred`,
+  `failed`, or `in_progress` before reviewing the next worker's files.
 * Failed or oversized benchmarks must not block the whole batch. Record an
   in-flight checkpoint or deferred reason, then continue with other assigned
   benchmarks.
@@ -351,9 +413,12 @@ After verification and accuracy checks pass:
    `${STATE}/porting_logs/<bench>-serial/manifest.json`.
 2. Write
    `${STATE}/porting_logs/<bench>-serial/context_checkpoint_NN.md`.
-3. Inspect `git status --short` and stage only files for the completed
+3. Mark the benchmark `verified` in `${STATE}/serial_progress.tsv`.
+4. Inspect `git status --short` and stage only files for the completed
    benchmark plus intentional metadata updates.
-4. Commit before moving to the next benchmark.
+5. Commit before moving to the next benchmark.
+6. Record the commit SHA in `${STATE}/serial_progress.tsv` and
+   `${STATE}/serial_batch_state.md`, then mark the benchmark `committed`.
 
 Use one commit per completed benchmark unless the user explicitly requests a
 different commit strategy. The commit subject should name the benchmark and
