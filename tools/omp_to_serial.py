@@ -79,11 +79,20 @@ $(program): $(obj)
 %.o: %.cpp
 \t$(CC) $(CFLAGS) -c $< -o $@
 
+%.o: %.c
+\t$(CC) $(CFLAGS) -c $< -o $@
+
 clean:
 \trm -rf $(program) $(obj)
 
 run: $(program)
 \t$(LAUNCHER) ./$(program) {runargs}
+"""
+
+CMAKE_TEMPLATE = """cmake_minimum_required(VERSION 3.10)
+project({project}_serial LANGUAGES C CXX)
+add_executable(main {sources})
+target_compile_features(main PRIVATE cxx_std_17)
 """
 
 def make_serial_makefile(omp_makefile: Path, sources: list[str],
@@ -97,7 +106,7 @@ def make_serial_makefile(omp_makefile: Path, sources: list[str],
     include_flags = " ".join(sorted(set(re.findall(r"-I\S+", content))))
     define_flags = " ".join(sorted(set(re.findall(r"-D\S+", content))))
     # Drop OMP/GPU-only defines that shouldn't leak into serial.
-    drop = {"-D__STRICT_ANSI__"}
+    drop = {"-D__STRICT_ANSI__", "-DDEBUG", "-DVERIFY"}
     define_flags = " ".join(f for f in define_flags.split()
                             if f not in drop and not f.startswith("-D_OPENMP"))
     if extra_includes:
@@ -117,6 +126,10 @@ def make_serial_makefile(omp_makefile: Path, sources: list[str],
                                     objs=obj_list,
                                     includes=all_flags,
                                     runargs=run_args)
+
+def make_serial_cmake(bench: str, sources: list[str]) -> str:
+    project = re.sub(r"[^A-Za-z0-9_]", "_", bench)
+    return CMAKE_TEMPLATE.format(project=project, sources=" ".join(sources))
 
 def convert(bench: str, force: bool = False, verbose: bool = False) -> bool:
     omp_dir    = SRC / f"{bench}-omp"
@@ -174,6 +187,7 @@ def convert(bench: str, force: bool = False, verbose: bool = False) -> bool:
     extra_inc = "-I../include" if needs_stub else ""
     (serial_dir / "Makefile").write_text(
         make_serial_makefile(omp_makefile, sources, extra_inc))
+    (serial_dir / "CMakeLists.txt").write_text(make_serial_cmake(bench, sources))
 
     if verbose:
         print(f"[{bench}] wrote {serial_dir}  sources={sources}")
