@@ -1,0 +1,30 @@
+# lulesh Ontology Checkpoint
+
+Status: complete
+Agent: codex-generator
+
+## Summary
+
+lulesh benchmark with cuda, hip, julia, omp, sycl implementations; first-pass ontology generated from metadata and source signals.
+
+## Evidence
+
+* `benchmarks.yaml` - Catalogue categories, models, and test metadata when available.
+* `src/lulesh-cuda/lulesh-init.cu` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-cuda/lulesh-util.cu` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-hip/lulesh-init.cu` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-hip/lulesh-util.cu` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-julia/main.jl` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-omp/lulesh-init.cc` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-omp/lulesh-util.cc` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-sycl/lulesh-comm.cc` - Primary source evidence for implementation features and benchmark behavior.
+* `src/lulesh-sycl/lulesh-init.cc` - Primary source evidence for implementation features and benchmark behavior.
+
+## Validation
+
+* Source paths and controlled vocabulary are validated by generation constraints.
+* Derived indexes regenerated after writing this record.
+
+## Open Questions
+
+* First-pass generated ontology; review source manually for precise scientific domain and resource-bias refinements.
