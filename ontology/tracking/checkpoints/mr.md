@@ -1,0 +1,32 @@
+# mr Ontology Checkpoint
+
+Status: complete
+Agent: codex-generator
+
+## Summary
+
+mr benchmark with cuda, hip, julia, omp, serial, sycl implementations; first-pass ontology generated from metadata and source signals.
+
+## Evidence
+
+* `benchmarks.yaml` - Catalogue categories, models, and test metadata when available.
+* `src/mr-cuda/main.cu` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-cuda/kernels.h` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-cuda/LICENSE` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-hip/main.cu` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-hip/LICENSE` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-julia/main.jl` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-omp/main.cpp` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-omp/kernels.h` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-omp/LICENSE` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-serial/main.cpp` - Primary source evidence for implementation features and benchmark behavior.
+* `src/mr-serial/kernels.h` - Primary source evidence for implementation features and benchmark behavior.
+
+## Validation
+
+* Source paths and controlled vocabulary are validated by generation constraints.
+* Derived indexes regenerated after writing this record.
+
+## Open Questions
+
+* First-pass generated ontology; review source manually for precise scientific domain and resource-bias refinements.
