@@ -7,6 +7,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -18,8 +19,29 @@ ROOT = gen.ROOT
 ONTOLOGY = gen.ONTOLOGY
 
 
-def run(cmd: list[str]) -> None:
-    subprocess.run(cmd, cwd=ROOT, check=True)
+def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=ROOT, check=True, text=True, capture_output=True)
+
+
+def run_git_with_lock_retry(cmd: list[str], retries: int = 30, delay: float = 2.0) -> subprocess.CompletedProcess[str]:
+    """Run git command, retrying transient index.lock failures.
+
+    The ontology workflow may run in a repository where another task is also
+    committing unrelated work. Retry lock conflicts instead of failing the
+    entire taxonomy pass.
+    """
+    last: subprocess.CalledProcessError | None = None
+    for _ in range(retries):
+        try:
+            return run(cmd)
+        except subprocess.CalledProcessError as exc:
+            last = exc
+            output = (exc.stdout or "") + (exc.stderr or "")
+            if "index.lock" not in output and "Unable to create" not in output:
+                raise
+            time.sleep(delay)
+    assert last is not None
+    raise last
 
 
 def validate_record(bench: str) -> None:
@@ -92,6 +114,16 @@ def ontology_paths_for(bench: str) -> list[str]:
     ]
 
 
+def has_uncommitted_ontology_changes(paths: list[str]) -> bool:
+    proc = run(["git", "status", "--short", *paths])
+    return bool(proc.stdout.strip())
+
+
+def record_committed(bench: str) -> bool:
+    proc = run(["git", "log", "--oneline", "--", f"ontology/benchmarks/{bench}.yaml"])
+    return bool(proc.stdout.strip())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="maximum number of pending benchmarks to process; 0 means all")
@@ -107,9 +139,21 @@ def main() -> None:
         gen.generate_one(bench)
         validate_record(bench)
         paths = [p for p in ontology_paths_for(bench) if (ROOT / p).exists()]
-        run(["git", "add", "-f", *paths])
-        run(["git", "commit", "-m", f"Add ontology taxonomy for {bench}"])
-        print(f"[{idx}/{total}] committed {bench}", flush=True)
+        run_git_with_lock_retry(["git", "add", "-f", *paths])
+        if not has_uncommitted_ontology_changes(paths):
+            if record_committed(bench):
+                print(f"[{idx}/{total}] already committed {bench}", flush=True)
+                continue
+            raise RuntimeError(f"{bench}: no ontology changes to commit and no prior commit found")
+        try:
+            run_git_with_lock_retry(["git", "commit", "-m", f"Add ontology taxonomy for {bench}"])
+            print(f"[{idx}/{total}] committed {bench}", flush=True)
+        except subprocess.CalledProcessError as exc:
+            output = (exc.stdout or "") + (exc.stderr or "")
+            if "nothing to commit" in output and record_committed(bench):
+                print(f"[{idx}/{total}] already committed {bench}", flush=True)
+                continue
+            raise
 
 
 if __name__ == "__main__":
