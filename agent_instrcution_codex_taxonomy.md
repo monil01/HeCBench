@@ -46,6 +46,11 @@ ontology/
     by-pattern.yaml
     by-resource-bias.yaml
     by-kernel-structure.yaml
+  relationships/
+    similarity_edges.jsonl
+    by-relationship-type.yaml
+    clusters.yaml
+    method.md
   tracking/
     worklist.yaml
     status.jsonl
@@ -60,7 +65,10 @@ ontology/
 `ontology/benchmarks/<benchmark>.yaml` is the source of truth for each
 benchmark ontology record. Files under `ontology/indexes/` are derived search
 indexes and may be regenerated from the benchmark records. Files under
-`ontology/tracking/` are operational state for restart, delegation, and audit.
+`ontology/relationships/` are derived graph indexes and relationship
+methodology. Benchmark records may also embed selected links directly under
+their own `relationships` field. Files under `ontology/tracking/` are
+operational state for restart, delegation, and audit.
 
 ## 3. Evidence Rules
 
@@ -211,6 +219,40 @@ search:
     - adamw
     - sgd
 
+relationships:
+  embedded_edges:
+    - target: adamw
+      relationship_type: same-benchmark-family
+      similarity_score: 0.82
+      confidence: high
+      bidirectional: true
+      reasons:
+        - shared-name-token
+        - shared-application-domain
+        - shared-problem-class
+        - shared-computational-motif
+      evidence:
+        shared_fields:
+          - taxonomy.scientific_domains
+          - taxonomy.computational_motifs
+          - catalogue.available_backends
+        shared_terms:
+          - machine-learning
+          - dense-array
+          - reduction
+        differing_terms:
+          - adamw uses decoupled weight decay
+      notes: Closely related optimizer update benchmark.
+  cluster_membership:
+    algorithm_cluster: optimizer-update
+    domain_cluster: deep-learning-training
+    resource_cluster: dense-memory-low-ai
+    implementation_cluster: broad-backend-handwritten
+  nearest_neighbors:
+    - adamw
+    - gd
+    - mlp
+
 quality:
   completeness: partial
   confidence: medium
@@ -307,6 +349,21 @@ Minimum vocabularies to maintain:
   `missing-validation`, `high-kernel-count`, `library-wrapper`,
   `external-data`, `abbreviated-name`, `cross-backend-mismatch`,
   `performance-sensitive`.
+* `relationship_type`: `same-benchmark-family`, `variant-of`,
+  `optimized-variant`, `dimensional-variant`, `precision-variant`,
+  `same-algorithm-family`, `same-application-domain`, `same-problem-class`,
+  `same-computational-motif`, `same-resource-profile`,
+  `same-memory-access-pattern`, `same-parallel-pattern`,
+  `same-language-feature`, `cross-backend-port`, `validation-compatible`,
+  `library-alternative`, `pipeline-stage-related`, `weakly-related`.
+* `similarity_reason`: `shared-name-token`, `shared-algorithm-family`,
+  `shared-scientific-domain`, `shared-application-domain`,
+  `shared-problem-class`, `shared-computational-motif`,
+  `shared-resource-bias`, `shared-limiting-factor`,
+  `shared-workload-shape`, `shared-access-regularity`,
+  `shared-data-layout`, `shared-precision-model`, `shared-parallel-pattern`,
+  `shared-language-feature`, `shared-backend-set`, `shared-validation-style`,
+  `variant-name-pattern`, `manual-link`, `inferred-low-confidence`.
 * `programming_model`: `cuda`, `hip`, `openmp-host`, `openmp-target`, `sycl`,
   `julia`, `julia-cuda`, `rust`, `mojo`, `triton`, `serial-c`, `serial-cpp`,
   `vendor-library`.
@@ -520,6 +577,22 @@ Classify from behavior, not from names alone.
 * `review_priority`: mark records that need human refinement. The first full
   ontology pass produced many broad `statistics` and `mixed` labels; use
   `domain-fallback` and `resource-mixed` to queue targeted cleanup.
+* `relationships.embedded_edges`: store only the most useful explainable
+  relationships directly in benchmark records, typically top 5 to 10
+  neighbors or manually curated links. Keep exhaustive pairwise graph data in
+  `ontology/relationships/similarity_edges.jsonl`.
+* `relationship_type`: choose the strongest true relationship. For example,
+  `softmax-online` to `softmax` should be `optimized-variant`, while `heat2d`
+  to `heat` should be `dimensional-variant` if dimensionality is the main
+  difference.
+* `similarity_score`: use a stable 0.0 to 1.0 score. Scores above 0.75 should
+  mean highly related; 0.50 to 0.75 means useful for search; below 0.50 should
+  usually stay only in derived graph files unless manually important.
+* `similarity_reason`: record why the edge exists. Avoid opaque scores without
+  reasons; graph search should be explainable.
+* `cluster_membership`: use stable, human-readable cluster ids. Clusters can be
+  manually curated or generated from connected components/community detection,
+  but they must be reproducible from `ontology/relationships/method.md`.
 
 ## 7. Workflow
 
@@ -687,6 +760,43 @@ Required derived files:
 * `ontology/indexes/by-resource-bias.yaml`: map resource bias to ids.
 * `ontology/indexes/by-kernel-structure.yaml`: map single-kernel,
   multi-kernel, library-call, and host-only classifications to ids.
+* `ontology/relationships/similarity_edges.jsonl`: one relationship edge per
+  line with source, target, relationship type, score, reasons, and evidence.
+* `ontology/relationships/by-relationship-type.yaml`: map relationship types
+  to source-target pairs.
+* `ontology/relationships/clusters.yaml`: benchmark clusters by algorithm,
+  domain, resource profile, and implementation profile.
+* `ontology/relationships/method.md`: scoring weights, thresholds, generation
+  date, and known limitations.
+
+Suggested similarity weights for generated edges:
+
+```text
+0.18 algorithm_families
+0.14 scientific_domains + application_domains
+0.14 problem_classes
+0.14 computational_motifs
+0.10 workload_shape + access_regularity
+0.10 resource_bias + limiting_factors
+0.08 parallel_patterns
+0.08 language_features + programming_models
+0.07 data_layout + precision_model
+0.05 validation + validation_strength
+0.02 available_backends
+```
+
+Use Jaccard similarity for list fields. Use exact match for scalar fields.
+Apply boosts for obvious variants:
+
+* `+0.10` for shared normalized name root, such as `softmax` and
+  `softmax-online`.
+* `+0.08` for suffix variants such as `2d`, `3d`, `batched`, `fused`,
+  `online`, `paged`, `ex`, `v2`, or precision suffixes.
+* `+0.05` for strong validation compatibility.
+
+Cap scores at 1.0. Keep top 10 neighbors per benchmark in embedded records
+and all edges above threshold in relationship indexes. Default threshold:
+`0.45`.
 
 Example searches:
 
