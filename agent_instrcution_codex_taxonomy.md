@@ -240,6 +240,20 @@ Minimum vocabularies to maintain:
   `cryptography`, `computer-vision`, `image-processing`, `linear-algebra`,
   `graph-analytics`, `statistics`, `optimization`, `geospatial`,
   `computational-finance`, `systems`.
+* `application_domain`: `deep-learning-training`, `deep-learning-inference`,
+  `sparse-linear-algebra`, `dense-linear-algebra`, `graph-processing`,
+  `image-filtering`, `image-geometry`, `signal-transform`,
+  `physical-simulation`, `molecular-simulation`, `weather-climate`,
+  `computational-finance`, `genomics-sequence`, `database-indexing`,
+  `runtime-systems`, `data-compression`, `security-crypto`,
+  `optimization-search`, `benchmark-probe`, `unknown`.
+* `problem_class`: `classification-metric`, `optimization-update`,
+  `normalization`, `activation-function`, `attention-mechanism`,
+  `matrix-factorization`, `sparse-solve`, `nearest-neighbor`,
+  `traversal-connectivity`, `finite-difference`, `particle-interaction`,
+  `random-sampling`, `sorting-selection`, `prefix-operation`,
+  `string-byte-processing`, `memory-transfer`, `synchronization-probe`,
+  `geometric-transform`, `unknown`.
 * `computational_motifs`: `dense-array`, `sparse-array`, `stencil`,
   `reduction`, `scan`, `sort`, `histogram`, `scatter`, `gather`,
   `map`, `elementwise-map`, `matrix-multiply`, `convolution`, `graph-traversal`,
@@ -256,6 +270,43 @@ Minimum vocabularies to maintain:
   `host-only`, `hybrid-host-device`, `pipeline`.
 * `validation`: `self-check`, `checksum`, `golden-output`, `reference-cpu`,
   `regex-only`, `none-found`.
+* `validation_strength`: `strong-reference`, `self-consistency`,
+  `smoke-test`, `timing-only`, `none-found`, `unknown`.
+* `workload_shape`: `elementwise`, `row-wise`, `column-wise`, `tiled-2d`,
+  `tiled-3d`, `batched`, `streaming`, `iterative-solver`,
+  `multi-stage-pipeline`, `irregular-frontier`, `library-call-wrapper`,
+  `microbenchmark-loop`, `unknown`.
+* `access_regularity`: `regular-contiguous`, `regular-strided`, `tiled-local`,
+  `indirect-indexed`, `random-access`, `pointer-chasing`,
+  `sparse-structured`, `data-dependent`, `unknown`.
+* `control_flow`: `branchless`, `simple-branching`, `divergent-branching`,
+  `loop-bound-variable`, `recursive-or-queue`, `state-machine`, `unknown`.
+* `determinism`: `deterministic`, `deterministic-with-tolerance`,
+  `nondeterministic-atomics`, `stochastic-seeded`, `stochastic-unseeded`,
+  `unknown`.
+* `statefulness`: `stateless-kernel`, `accumulative`, `iterative-state`,
+  `persistent-state`, `streaming-state`, `unknown`.
+* `data_reuse`: `none-or-low`, `cache-reuse`, `shared-memory-reuse`,
+  `register-reuse`, `temporal-blocking`, `producer-consumer-reuse`, `unknown`.
+* `limiting_factor`: `global-memory-bandwidth`, `memory-latency`,
+  `arithmetic-throughput`, `tensor-core-throughput`, `atomic-contention`,
+  `synchronization-overhead`, `branch-divergence`, `occupancy`,
+  `launch-overhead`, `host-device-transfer`, `io-filesystem`, `unknown`.
+* `device_interaction`: `host-only`, `single-kernel-launch`,
+  `repeated-kernel-launch`, `multi-kernel-sequence`, `concurrent-streams`,
+  `graph-capture`, `host-device-roundtrip`, `library-dispatch`,
+  `multi-device`, `unknown`.
+* `portability_level`: `single-backend`, `few-backends`, `broad-backend`,
+  `cross-language`, `unknown`.
+* `backend_equivalence`: `same-algorithm`, `same-interface-different-algorithm`,
+  `backend-specific-optimized`, `library-vs-handwritten`,
+  `incomplete-port-set`, `unknown`.
+* `evidence_strength`: `source-inspected`, `metadata-only`, `name-inferred`,
+  `generated-first-pass`, `manually-reviewed`.
+* `review_priority`: `domain-fallback`, `resource-mixed`,
+  `missing-validation`, `high-kernel-count`, `library-wrapper`,
+  `external-data`, `abbreviated-name`, `cross-backend-mismatch`,
+  `performance-sensitive`.
 * `programming_model`: `cuda`, `hip`, `openmp-host`, `openmp-target`, `sycl`,
   `julia`, `julia-cuda`, `rust`, `mojo`, `triton`, `serial-c`, `serial-cpp`,
   `vendor-library`.
@@ -441,6 +492,34 @@ Classify from behavior, not from names alone.
   `int32`, `int64`, `float16`, `bfloat16`, `float32`, `float64`, `complex64`,
   `complex128`, `mixed-precision`, `fixed-point`, `quantized-int8`,
   `fp8`, `mxfp8`, or `unknown`.
+* `application_domain` and `problem_class`: use these to avoid overloading
+  `scientific_domains`. For example, `statistics` may be too broad for a
+  generated first-pass record, while `problem_class: sorting-selection` or
+  `application_domain: runtime-systems` gives search a more actionable axis.
+* `workload_shape`: classify how work is organized independently of scientific
+  domain. A benchmark may be `deep-learning-inference` and also
+  `workload_shape: batched`; another may be `systems` and
+  `workload_shape: microbenchmark-loop`.
+* `access_regularity`: record whether memory references are predictable. This
+  separates regular dense kernels from sparse, indexed, random-access, and
+  pointer-chasing workloads even when all are currently labeled `dense-array`
+  or `map`.
+* `determinism`: distinguish seeded stochastic workloads from deterministic
+  kernels and atomic-order-sensitive reductions. This is important when using
+  benchmark outputs for cross-backend correctness testing.
+* `limiting_factor`: use this as a more specific companion to `resource_bias`.
+  `resource_bias: mixed` can still have likely limiting factors such as
+  `launch-overhead`, `host-device-transfer`, `atomic-contention`, or
+  `occupancy`.
+* `device_interaction`: record runtime behavior that is not visible from
+  kernel count alone: repeated launches, host-device round trips, library
+  dispatch, multi-device behavior, or graph/stream orchestration.
+* `portability_level` and `backend_equivalence`: use these to group benchmarks
+  by how reusable they are across languages/backends, and to flag cases where
+  one backend is a library wrapper while another is handwritten.
+* `review_priority`: mark records that need human refinement. The first full
+  ontology pass produced many broad `statistics` and `mixed` labels; use
+  `domain-fallback` and `resource-mixed` to queue targeted cleanup.
 
 ## 7. Workflow
 
