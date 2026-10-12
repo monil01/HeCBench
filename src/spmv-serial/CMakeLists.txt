@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(spmv_serial LANGUAGES CXX)
+add_executable(spmv-serial main.cpp)
+target_compile_features(spmv-serial PRIVATE cxx_std_17)
+target_compile_options(spmv-serial PRIVATE -Wall -Wextra -O3)
