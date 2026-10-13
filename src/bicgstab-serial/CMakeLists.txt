@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(bicgstab_serial LANGUAGES CXX)
+add_executable(bicgstab-serial main.cpp)
+target_compile_features(bicgstab-serial PRIVATE cxx_std_17)
+target_compile_options(bicgstab-serial PRIVATE -ffp-contract=off)
