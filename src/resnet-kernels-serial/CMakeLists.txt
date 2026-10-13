@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(resnet_kernels_serial LANGUAGES CXX)
+add_executable(resnet-kernels-serial main.cpp)
+target_compile_features(resnet-kernels-serial PRIVATE cxx_std_17)
+target_compile_options(resnet-kernels-serial PRIVATE -Wall -Wextra -ffp-contract=off)
