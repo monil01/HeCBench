@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(bh_serial LANGUAGES CXX)
+add_executable(bh-serial main.cpp)
+target_compile_features(bh-serial PRIVATE cxx_std_17)
+target_compile_options(bh-serial PRIVATE -ffp-contract=off)
