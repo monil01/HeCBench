@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(attention_paged_serial LANGUAGES CXX)
+add_executable(attention-paged-serial main.cpp)
+target_compile_features(attention-paged-serial PRIVATE cxx_std_17)
+target_compile_options(attention-paged-serial PRIVATE -ffp-contract=off)
