@@ -1,0 +1,6 @@
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  cmake_minimum_required(VERSION 3.16)
+  project(rsmt_serial LANGUAGES CXX)
+endif()
+add_executable(rsmt-serial main.cpp)
+target_compile_features(rsmt-serial PRIVATE cxx_std_17)
