@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(logic_resim_serial LANGUAGES CXX)
+file(GLOB sources CONFIGURE_DEPENDS gate/*.cpp parser/*.cpp sim/*.cpp util/*.cpp wave/*.cpp)
+add_executable(main main.cpp ${sources})
+target_compile_features(main PRIVATE cxx_std_17)
+target_include_directories(main PRIVATE gate parser sim util wave)
