@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(qem_serial LANGUAGES CXX)
+add_executable(qem-serial main.cpp solver.cpp)
+target_compile_features(qem-serial PRIVATE cxx_std_17)
+target_compile_options(qem-serial PRIVATE -Wall -Wextra -ffp-contract=off)
