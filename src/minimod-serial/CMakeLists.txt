@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(minimod_serial LANGUAGES CXX)
+add_executable(minimod-serial main.cpp constants.cpp grid.cpp pml.cpp data_setup.cpp minimig.cpp)
+target_compile_features(minimod-serial PRIVATE cxx_std_17)
+target_compile_options(minimod-serial PRIVATE -ffp-contract=off)
