@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(ssm_serial LANGUAGES CXX)
+add_executable(ssm-serial main.cpp)
+target_compile_features(ssm-serial PRIVATE cxx_std_17)
+target_compile_options(ssm-serial PRIVATE -ffp-contract=off)
