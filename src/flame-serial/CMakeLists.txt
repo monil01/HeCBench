@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(flame_serial LANGUAGES CXX)
+add_executable(flame-serial main.cpp utils.cpp)
+target_compile_features(flame-serial PRIVATE cxx_std_17)
+target_compile_options(flame-serial PRIVATE -ffp-contract=off)
