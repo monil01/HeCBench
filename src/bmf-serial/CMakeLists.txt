@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(bmf_serial LANGUAGES CXX)
+add_executable(bmf-serial main.cpp)
+target_compile_features(bmf-serial PRIVATE cxx_std_17)
+target_compile_options(bmf-serial PRIVATE -Wall -Wextra -ffp-contract=off)
