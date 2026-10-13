@@ -1,0 +1,5 @@
+find_package(PNG REQUIRED)
+add_executable(bm3d-serial main.cpp)
+target_compile_features(bm3d-serial PRIVATE cxx_std_17)
+target_compile_options(bm3d-serial PRIVATE -ffp-contract=off)
+target_link_libraries(bm3d-serial PRIVATE PNG::PNG)
