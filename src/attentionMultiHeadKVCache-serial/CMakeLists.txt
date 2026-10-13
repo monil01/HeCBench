@@ -1,0 +1,2 @@
+add_executable(attentionMultiHeadKVCache-serial main.cpp)
+target_compile_features(attentionMultiHeadKVCache-serial PRIVATE cxx_std_17)
