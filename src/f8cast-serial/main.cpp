@@ -5,6 +5,9 @@
 #include <cstring>
 #include <random>
 #include <vector>
+#include <chrono>
+#include <climits>
+#include <cerrno>
 
 static uint32_t bits(float x) { uint32_t u; std::memcpy(&u, &x, sizeof u); return u; }
 static float from_bits(uint32_t u) { float x; std::memcpy(&x, &u, sizeof x); return x; }
@@ -45,7 +48,57 @@ static uint8_t e4m3(float f) {
   return static_cast<uint8_t>(r | (sign >> 24));
 }
 
-static int convert(bool four, int n, int iters) {
+// Portable model of __nv_cvt_float_to_fp8(..., __NV_SATFINITE, ...).
+// Round the integer significand to nearest, with ties to an even code.
+static uint8_t satfinite(float f, bool four) {
+  uint32_t u = bits(f);
+  unsigned sign = (u >> 24) & 128;
+  unsigned exponent = (u >> 23) & 255;
+  unsigned fraction = u & 0x7fffff;
+  unsigned limit = four ? 126 : 123;
+  if (exponent == 255)
+    return fraction ? 127 : static_cast<uint8_t>(sign | limit);
+  int m = four ? 3 : 2;
+  int bias = four ? 7 : 15;
+  int e = static_cast<int>(exponent) - 127 + bias;
+  if (e > (four ? 15 : 30)) return static_cast<uint8_t>(sign | limit);
+  unsigned significand = fraction | (exponent ? 0x800000 : 0);
+  int shift = 23 - m + (e <= 0 ? 1 - e : 0);
+  unsigned rounded = 0;
+  if (shift < 32) {
+    unsigned truncated = significand >> shift;
+    unsigned remainder = significand & ((1u << shift) - 1);
+    unsigned halfway = 1u << (shift - 1);
+    rounded = truncated + (remainder > halfway ||
+                           (remainder == halfway && (truncated & 1)));
+  }
+  unsigned code = e <= 0 ? rounded : ((e - 1) << m) + rounded;
+  if (code > limit) code = limit;
+  return static_cast<uint8_t>(sign | code);
+}
+
+// Keep each sweep observable, including repeats with identical input.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static void sweep(bool four, bool intrinsic, const float *src,
+                  uint8_t *dst, int n) {
+  for (int i = 0; i < n; ++i)
+    dst[i] = intrinsic ? satfinite(src[i], four) :
+                        (four ? e4m3(src[i]) : e5m2(src[i]));
+}
+
+static bool native_match(const uint8_t *actual, const uint8_t *reference, int n) {
+  for (int i = 0; i < n; ++i) {
+    // Explicit two's-complement byte difference matches CUDA int8_t.
+    int difference = (static_cast<int>(actual[i]) - reference[i]) & 255;
+    if (difference >= 128) difference -= 256;
+    if (std::abs(difference) > 1) return false;
+  }
+  return true;
+}
+
+static void convert(bool four, int n, int iters) {
   std::vector<float> src(n);
   std::mt19937 gen(19937);
   const float lo = four ? -448.f : -57344.f;
@@ -61,20 +114,44 @@ static int convert(bool four, int n, int iters) {
   if (n > 7) src[7] = NAN;
   for (int i = 8; i < n; ++i) src[i] = dist(gen);
   std::vector<uint8_t> reference(n), actual(n);
+  for (int rep = 0; rep < 30; ++rep) {
+    sweep(four, false, src.data(), actual.data(), n);
+    sweep(four, true, src.data(), actual.data(), n);
+  }
+  auto start = std::chrono::steady_clock::now();
   for (int rep = 0; rep < iters; ++rep)
-    for (int i = 0; i < n; ++i) reference[i] = four ? e4m3(src[i]) : e5m2(src[i]);
-  for (int i = 0; i < n; ++i) actual[i] = four ? e4m3(src[i]) : e5m2(src[i]);
-  bool ok = reference == actual;
-  std::printf("size(GB):%.2f, average time of reference (sec):0.000000, BW:0.000000\n", 2.0 * n * sizeof(float) / 1e9);
-  std::printf("size(GB):%.2f, average time of intrinsic (sec):0.000000, BW:0.000000\n", 2.0 * n * sizeof(float) / 1e9);
+    sweep(four, false, src.data(), actual.data(), n);
+  double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / iters;
+  // CUDA prints a byte count under the historical size(GB) label.
+  double size = (sizeof(float) + sizeof(uint8_t)) * static_cast<double>(n);
+  std::printf("size(GB):%.2f, average time of reference (sec):%f, BW:%f\n", size, time, size / (time * 1e9));
+  reference = actual; // Outside the timed region, like CUDA's result copy.
+#ifdef DEBUG
+  std::puts("Print the first 10 hex values:");
+  for (int i = 0; i < n && i < 10; ++i) std::printf("%f -> %x\n", src[i], reference[i]);
+#endif
+  start = std::chrono::steady_clock::now();
+  for (int rep = 0; rep < iters; ++rep)
+    sweep(four, true, src.data(), actual.data(), n);
+  time = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / iters;
+  std::printf("size(GB):%.2f, average time of intrinsic (sec):%f, BW:%f\n", size, time, size / (time * 1e9));
+#ifdef DEBUG
+  std::puts("Print the first 10 hex values:");
+  for (int i = 0; i < n && i < 10; ++i) std::printf("%f -> %x\n", src[i], actual[i]);
+#endif
+  bool ok = native_match(actual.data(), reference.data(), n);
   std::puts(ok ? "PASS" : "FAIL");
-  return ok ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
   if (argc != 3) { std::fprintf(stderr, "Usage: %s <number of elements> <repeat>\n", argv[0]); return 1; }
-  int n = std::atoi(argv[1]), iters = std::atoi(argv[2]);
-  if (n < 8 || iters < 1) return 1;
-  std::puts("float -> fp8 E4M3"); if (convert(true, n, iters)) return 1;
-  std::puts("float -> fp8 E5M2"); return convert(false, n, iters);
+  char *end;
+  errno = 0;
+  long count = std::strtol(argv[1], &end, 10);
+  if (errno || *end || end == argv[1] || count < 8 || count > INT_MAX) return 1;
+  long repeats = std::strtol(argv[2], &end, 10);
+  if (errno || *end || end == argv[2] || repeats < 1 || repeats > INT_MAX) return 1;
+  std::puts("float -> fp8 E4M3"); convert(true, count, repeats);
+  std::puts("float -> fp8 E5M2"); convert(false, count, repeats);
+  return 0; // Native CUDA returns success even when its comparison prints FAIL.
 }
