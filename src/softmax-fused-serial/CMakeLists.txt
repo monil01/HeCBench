@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(softmax-fused_serial LANGUAGES CXX)
+add_executable(softmax-fused-serial main.cpp)
+target_compile_features(softmax-fused-serial PRIVATE cxx_std_17)
+target_compile_options(softmax-fused-serial PRIVATE -ffp-contract=off)
+target_link_libraries(softmax-fused-serial PRIVATE m)
