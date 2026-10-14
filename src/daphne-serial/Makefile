@@ -4,10 +4,11 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
+source  = main.cpp data.cpp points2image.cpp
 obj     = $(source:.cpp=.o)
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -ffp-contract=off
+DATA_DIR ?= data
 LDFLAGS =
 
 ifeq ($(DEBUG),yes)
@@ -24,8 +25,10 @@ $(program): $(obj)
 %.o: %.cpp
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(obj): points2image.hpp Makefile
+
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) -p 1
+	DAPHNE_DATA_DIR="$(DATA_DIR)" $(LAUNCHER) ./$(program) -p 1

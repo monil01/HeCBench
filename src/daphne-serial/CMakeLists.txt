@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(daphne_serial LANGUAGES CXX)
+add_executable(daphne-serial main.cpp data.cpp points2image.cpp)
+target_compile_features(daphne-serial PRIVATE cxx_std_17)
+target_compile_options(daphne-serial PRIVATE -ffp-contract=off)
