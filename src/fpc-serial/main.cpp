@@ -1,7 +1,23 @@
-#include "omp_serial_stub.h"
 #include <stdio.h>
 #include <stdlib.h> 
 #include <chrono>
+#include <climits>
+#include <cstdint>
+#include <cerrno>
+#include <cstring>
+#include <string>
+
+// Original OMP host ABI: LP64 words, 32-bit two's-complement int. Masked
+// 16-bit fields remain POSITIVE ints, not sign-extended short values.
+static_assert(CHAR_BIT == 8 && sizeof(unsigned) == 4 && sizeof(int) == 4 &&
+              sizeof(unsigned long) == 8 && INT_MIN == -INT_MAX-1,
+              "FPC requires the audited original LP64 host ABI");
+
+unsigned char source_byte(unsigned draw) {
+  // Define the original x86 OMP host's 32-bit variable-shift convention.
+  // Original 0xFF << (rand()%256) was undefined C++; do not shift a ulong.
+  return static_cast<unsigned char>(uint32_t{0xff} << ((draw % 256) & 31));
+}
 
 typedef unsigned long ulong;
 
@@ -9,7 +25,9 @@ ulong * convertBuffer2Array (char *cbuffer, unsigned size, unsigned step)
 {
   unsigned i,j; 
   ulong * values = NULL;
-  posix_memalign((void**)&values, 1024, sizeof(ulong)*size/step);
+  if (step != 4 || size == 0 || size % step != 0 ||
+      posix_memalign((void**)&values, 1024, sizeof(ulong)*(size/step)) != 0)
+    return NULL;
   for (i = 0; i < size / step; i++) {
     values[i] = 0;    // Initialize all elements to zero.
   }
@@ -23,8 +41,8 @@ ulong * convertBuffer2Array (char *cbuffer, unsigned size, unsigned step)
 
 unsigned my_abs ( int x )
 {
-  unsigned t = x >> 31;
-  return (x ^ t) - t;
+  const unsigned bits = static_cast<unsigned>(x);
+  return (bits & 0x80000000u) ? 0u - bits : bits;
 }
 
 unsigned FPCCompress(ulong *values, unsigned size )
@@ -112,7 +130,7 @@ unsigned f6(ulong value, bool* mask) {
   return 1;
 }
 
-unsigned f7(ulong value, bool* mask) {
+unsigned f7(ulong /*value*/, bool* mask) {
   *mask = 1;
   return 4;
 }
@@ -120,13 +138,12 @@ unsigned f7(ulong value, bool* mask) {
 void fpc (const ulong* values, unsigned *cmp_size, const int values_size, const int wgs)
 {
   *cmp_size= 0;
-  {
-    {
-      unsigned compressable;
-      {
-        int lid = omp_get_thread_num();
-        int WGS = omp_get_num_threads();
-        int gid = omp_get_team_num()*WGS+lid;
+  for (int team = 0; team < values_size / wgs; ++team) {
+      // Lane zero's initialization precedes all lane atomics (first barrier).
+      unsigned compressable = 0;
+      const int WGS = wgs;
+      for (int lid = 0; lid < WGS; ++lid) {
+        int gid = team*WGS+lid;
 
         ulong value = values[gid];
         unsigned inc;
@@ -161,27 +178,22 @@ void fpc (const ulong* values, unsigned *cmp_size, const int values_size, const 
           inc = 4;
         }
 
-        if (lid == 0) compressable = 0;
-
+        // Fixed ascending-lane scalar order of the original unsigned atomics.
         compressable += inc;
-        if (lid == WGS-1) {
-          cmp_size[0] += compressable;
-        }
       }
-    }
+      // Second barrier: the last lane publishes the complete shared subtotal.
+      cmp_size[0] += compressable;
   }
 }
 
 void fpc2 (const ulong* values, unsigned *cmp_size, const int values_size, const int wgs)
 {
   *cmp_size= 0;
-  {
-    {
-      unsigned compressable;
-      {
-        int lid = omp_get_thread_num();
-        int WGS = omp_get_num_threads();
-        int gid = omp_get_team_num()*WGS+lid;
+  for (int team = 0; team < values_size / wgs; ++team) {
+      unsigned compressable = 0;
+      const int WGS = wgs;
+      for (int lid = 0; lid < WGS; ++lid) {
+        int gid = team*WGS+lid;
 
         ulong value = values[gid];
 
@@ -218,39 +230,64 @@ void fpc2 (const ulong* values, unsigned *cmp_size, const int values_size, const
         else
           inc = inc7;
 
-        if (lid == 0) compressable = 0;
-
         compressable += inc;
-
-        if (lid == WGS-1) {
-          cmp_size[0] += compressable;
-        }
       }
-    }
+      cmp_size[0] += compressable;
   }
 }
 
+static bool positive_int(const char* arg, int& value) {
+  char* end = nullptr;
+  errno = 0;
+  long parsed = strtol(arg, &end, 10);
+  if (errno || end == arg || *end || parsed <= 0 || parsed > INT_MAX) return false;
+  value = static_cast<int>(parsed);
+  return true;
+}
+
+static bool save(const char* dir, const char* name, const void* data, size_t bytes) {
+  if (!dir) return true;
+  std::string path = std::string(dir) + "/" + name;
+  FILE* fp = fopen(path.c_str(), "wb");
+  if (!fp) return false;
+  bool ok = fwrite(data, 1, bytes, fp) == bytes;
+  return fclose(fp) == 0 && ok;
+}
 
 int main(int argc, char** argv) {
   if (argc != 3) {
     printf("Usage: %s <work-group size> <repeat>\n", argv[0]);
     return 1;
   }
-  const int wgs = atoi(argv[1]); 
-  const int repeat = atoi(argv[2]);
+  int wgs, repeat;
+  if (!positive_int(argv[1], wgs) || !positive_int(argv[2], repeat) ||
+      wgs % 2 != 0 || static_cast<unsigned>(wgs) >
+          UINT_MAX / static_cast<unsigned>(wgs) / static_cast<unsigned>(wgs)) {
+    fprintf(stderr, "Expected positive even work-group size with uint32 cube and positive int repeats\n");
+    return 1;
+  }
 
   // create the char buffer
   const int step = 4;
   const size_t size = (size_t)wgs * wgs * wgs;
   char* cbuffer = (char*) malloc (size * step);
+  if (!cbuffer) { perror("malloc"); return 2; }
 
   srand(2);
-  for (int i = 0; i < size*step; i++) {
-    cbuffer[i] = 0xFF << (rand() % 256);
+  for (size_t i = 0; i < size*step; i++) {
+    const unsigned char byte = source_byte(static_cast<unsigned>(rand()));
+    memcpy(cbuffer + i, &byte, 1);
   }
 
   ulong *values = convertBuffer2Array (cbuffer, size, step);
+  if (!values) { free(cbuffer); perror("packing allocation"); return 2; }
   unsigned values_size = size / step;
+  const char* evidence = getenv("FPC_EVIDENCE_DIR");
+  if (!save(evidence, "input.bin", cbuffer, size*step) ||
+      !save(evidence, "values.bin", values, sizeof(ulong)*values_size)) {
+    fprintf(stderr, "Cannot save requested input evidence\n");
+    free(values); free(cbuffer); return 2;
+  }
 
   // run on the host
   unsigned cmp_size = FPCCompress(values, values_size);
@@ -259,14 +296,18 @@ int main(int argc, char** argv) {
   unsigned cmp_size_hw; 
 
   bool ok = true;
+  unsigned completed1 = 0, completed2 = 0;
 
   // warmup
   fpc(values, &cmp_size_hw, values_size, wgs);
+  ok = cmp_size_hw == cmp_size;
+  const unsigned warmup1 = cmp_size_hw;
 
   auto start = std::chrono::high_resolution_clock::now();
 
   for (int i = 0; i < repeat; i++) {
     fpc(values, &cmp_size_hw, values_size, wgs);
+    ++completed1;
     if (cmp_size_hw != cmp_size) {
       printf("fpc failed %u != %u\n", cmp_size_hw, cmp_size);
       ok = false;
@@ -280,11 +321,14 @@ int main(int argc, char** argv) {
 
   // warmup
   fpc2(values, &cmp_size_hw, values_size, wgs);
+  ok = ok && cmp_size_hw == cmp_size;
+  const unsigned warmup2 = cmp_size_hw;
 
   start = std::chrono::high_resolution_clock::now();
 
   for (int i = 0; i < repeat; i++) {
     fpc2(values, &cmp_size_hw, values_size, wgs);
+    ++completed2;
     if (cmp_size_hw != cmp_size) {
       printf("fpc2 failed %u != %u\n", cmp_size_hw, cmp_size);
       ok = false;
@@ -296,9 +340,20 @@ int main(int argc, char** argv) {
   time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
   printf("fpc2: average device offload time %f (s)\n", (time * 1e-9f) / repeat);
 
+  char report[1024];
+  const int length = snprintf(report, sizeof(report),
+      "{\"wgs\":%d,\"repeat\":%d,\"rng_draws\":%zu,\"packed_bytes\":%zu,"
+      "\"values\":%u,\"teams\":%u,\"source_bytes\":%u,\"warmup_fpc\":%u,"
+      "\"warmup_fpc2\":%u,\"fpc_repeats\":%u,\"fpc2_repeats\":%u,\"pass\":%s}\n",
+      wgs, repeat, size*step, size, values_size, values_size/wgs, cmp_size,
+      warmup1, warmup2, completed1, completed2, ok ? "true" : "false");
+  if (length < 0 || static_cast<size_t>(length) >= sizeof(report) ||
+      !save(evidence, "counts.json", report, static_cast<size_t>(length))) ok = false;
+  printf("compressed bytes: %u; words: %u; timed repetitions: %u/%u\n",
+         cmp_size, values_size, completed1, completed2);
   printf("%s\n", ok ? "PASS" : "FAIL");
 
   free(values);
   free(cbuffer);
-  return 0;
+  return ok ? 0 : 3;
 }
