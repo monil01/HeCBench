@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(tpacf_serial LANGUAGES CXX)
+add_executable(tpacf-serial main.cpp args.cpp compute.cpp)
+target_compile_features(tpacf-serial PRIVATE cxx_std_17)
+target_compile_options(tpacf-serial PRIVATE -ffp-contract=off)
