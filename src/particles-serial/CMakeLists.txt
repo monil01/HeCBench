@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(particles_serial LANGUAGES C CXX)
+add_executable(particles-serial bitonicSort.cpp main.cpp particles.cpp)
+target_compile_features(particles-serial PRIVATE cxx_std_17)
+target_compile_options(particles-serial PRIVATE -ffp-contract=off)
