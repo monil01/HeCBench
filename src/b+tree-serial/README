@@ -1,0 +1,53 @@
+Please download the dataset at http://lava.cs.virginia.edu/Rodinia/download.htm
+
+Serial repair (plain g++):
+  make
+  make run
+  cmake -S . -B /path/to/owned-build -DCMAKE_BUILD_TYPE=Release
+  cmake --build /path/to/owned-build
+
+The original Make command is unchanged:
+  ./main file ../data/b+tree/mil.txt command ../data/b+tree/command.txt
+If either exact standard path is absent, its authenticated copy in this
+directory's ignored data/mil.txt or data/command.txt is used. Arbitrary missing
+paths do not silently fall back. Run from this directory; output.txt retains
+the original result-file format.
+
+Data provenance: src/data/b+tree/b+tree.tar.bz.dvc identifies a 1211592-byte
+archive, MD5 34c0cb9e186394582ef8de92219d2530, from the configured anonymous
+hecbench-geekdude remote:
+https://hecbench-geekdude.s3.amazonaws.com/files/md5/34/c0cb9e186394582ef8de92219d2530
+Download only into this port's ignored data directory, verify MD5, and extract
+only command.txt and mil.txt there; no nonserial data directories are written.
+mil.txt: 6888898 bytes; SHA256
+1b52b1caf9e0926afbe070cd96327e2645dade902fe9cfd078938ff6d755a29d
+command.txt: 22 bytes; SHA256
+3c07868498ad4646db842f3c5aeabcde7f3b4e6ebf209578d6b4e690a3d7f8da
+Full standard: 1000000 records, j 6000 3000 then k 10000; no warmups/repeats.
+
+The actual pointer B+tree insert/split/BFS-flatten stages remain. Both query
+wrappers now traverse all queries, all 256 logical lanes and every tree level
+as serial loops with explicit compare/advance and range-start/length phases.
+No sorted-array lookup replaces production tree traversal. Source int records,
+keys and indices, long node state, srand(123) reset per command and FP32 random
+scaling/clipped-range rules are retained. Setup, RNG and output stay outside
+the two measured query kernel regions.
+
+Source repairs: terminated/bounded command buffer, correct operand consumption,
+all command operands read from the command stream rather than stdin, safe
+integer/data/CLI/error handling, complete cleanup, small-tree flatten allocation,
+leaf-split bounds-first scan and refreshed flattened tree after mutations.
+The original parser accidentally treated j 6000 3000 as range size6000;
+this port honors the authentic file's explicit size3000. This is an intentional,
+documented source-bug correction, not a claim of byte equality to that buggy
+driver. Point commands and all RNG formulas retain their original semantics.
+Interactive source r/l/help bugs are repaired; range queries keep the source
+exact-endpoint contract, not generalized lower-bound production searching.
+
+Original native code has no PASS/self-check: exit0 means completed, not verified.
+All actual output integers are checked privately against sorted lower/upper
+bounds, inclusive counts, known record math, genuine unchanged source pointer
+find/find_leaf, all flat records/leaves and an independent libc RNG state.
+Full Make/CMake and ASAN/UBSAN runs have identical output. Private small fixtures
+are supplemental edge checks only, never substituted for the standard dataset.
+GPU execution is unavailable; CUDA/OMP audit is read-only, not a GPU-match claim.

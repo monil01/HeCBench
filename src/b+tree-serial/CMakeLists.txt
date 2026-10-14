@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.10)
+project(b_tree_serial LANGUAGES C CXX)
+set(SOURCES main.c kernel/kernel_wrapper.c kernel/kernel2_wrapper.c util/num/num.c)
+set_source_files_properties(${SOURCES} PROPERTIES LANGUAGE CXX)
+add_executable(main ${SOURCES})
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -Wall -fno-tree-vectorize)
+target_link_libraries(main PRIVATE m)
