@@ -28,4 +28,12 @@ clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 100000 10
+	$(LAUNCHER) ./$(program) 10000000 100
+
+main.o: ../bincount-cuda/reference.h
+
+accuracy: accuracy.cpp main.cpp ../bincount-cuda/reference.h
+	$(CC) $(CFLAGS) accuracy.cpp -o $@
+
+check: accuracy
+	./accuracy

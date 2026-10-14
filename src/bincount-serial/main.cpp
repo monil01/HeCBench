@@ -5,8 +5,9 @@
 #include <cstring>
 #include <random>
 #include <vector>
-
-enum class DeviceMemoryType { SHARED, GLOBAL };
+#include <cmath>
+#include <climits>
+#include "../bincount-cuda/reference.h"
 
 template <typename input_t, typename IndexType>
 static IndexType getBin(input_t v, input_t minvalue, input_t maxvalue,
@@ -30,17 +31,8 @@ void bincount(output_t *output, const input_t *input, IndexType nbins,
 }
 
 template <typename output_t, typename input_t, typename IndexType>
-void reference(output_t *output, const input_t *input, IndexType nbins,
-               input_t minvalue, input_t maxvalue, IndexType input_size,
-               const int repeat) {
-  for (int n = 0; n < repeat; n++) {
-    bincount<output_t, input_t, IndexType>(output, input, nbins, minvalue,
-                                           maxvalue, input_size);
-  }
-}
-
-template <typename output_t, typename input_t, typename IndexType>
-void eval(IndexType input_size, int repeat) {
+bool eval(IndexType input_size, int repeat) {
+  bool all_ok = true;
   std::vector<input_t> input(input_size);
 
   std::default_random_engine generator(123);
@@ -51,11 +43,13 @@ void eval(IndexType input_size, int repeat) {
   auto max_iter = std::max_element(input.begin(), input.end());
   input_t input_minvalue = *min_iter;
   input_t input_maxvalue = *max_iter;
+  if (!std::isfinite(input_minvalue) || !std::isfinite(input_maxvalue) ||
+      !(input_minvalue < input_maxvalue)) return false;
   printf("Input min, max values: (%f %f)\n", (float)input_minvalue,
          (float)input_maxvalue);
 
   const int maxSharedMemory = 49152;
-  printf("Maximum shared local memory size per block in bytes: %d\n",
+  printf("Emulated source shared-bin budget in bytes: %d\n",
          maxSharedMemory);
 
   for (IndexType nbins = 768; nbins <= 768 * 32; nbins = nbins * 2) {
@@ -67,7 +61,7 @@ void eval(IndexType input_size, int repeat) {
     std::vector<output_t> output_r(output_size);
     reference<output_t, input_t, IndexType>(
         output_r.data(), input.data(), nbins, input_minvalue, input_maxvalue,
-        input_size, repeat);
+        input_size, output_size, repeat);
 
     printf("bincount using global atomics\n");
     std::fill(output.begin(), output.end(), 0);
@@ -85,6 +79,7 @@ void eval(IndexType input_size, int repeat) {
            (time * 1e-3f) / repeat);
     int status =
         std::memcmp(output.data(), output_r.data(), output_size * sizeof(output_t));
+    all_ok = all_ok && status == 0;
     printf("%s\n", status ? "FAIL" : "PASS");
 
     if (sharedMem <= maxSharedMemory) {
@@ -104,9 +99,11 @@ void eval(IndexType input_size, int repeat) {
              (time * 1e-3f) / repeat);
       status = std::memcmp(output.data(), output_r.data(),
                            output_size * sizeof(output_t));
-      printf("%s\n", status ? "FAIL" : "PASS");
+      all_ok = all_ok && status == 0;
+    printf("%s\n", status ? "FAIL" : "PASS");
     }
   }
+  return all_ok;
 }
 
 int main(int argc, char *argv[]) {
@@ -117,6 +114,6 @@ int main(int argc, char *argv[]) {
   const int n = atoi(argv[1]);
   const int repeat = atoi(argv[2]);
 
-  eval<int, float, int>(n, repeat);
-  return 0;
+  if (n < 2 || repeat <= 0 || (long long)n * repeat > INT_MAX) return 1;
+  return eval<int, float, int>(n, repeat) ? 0 : 1;
 }
