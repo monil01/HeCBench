@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(sddmm-batch_serial LANGUAGES CXX)
+add_executable(sddmm-batch-serial main.cpp sddmmSerial.cpp)
+target_compile_features(sddmm-batch-serial PRIVATE cxx_std_17)
+target_compile_options(sddmm-batch-serial PRIVATE -ffp-contract=off -fno-lto)
+set_property(TARGET sddmm-batch-serial PROPERTY INTERPROCEDURAL_OPTIMIZATION FALSE)
