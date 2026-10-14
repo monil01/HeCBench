@@ -1,0 +1,44 @@
+DIAMOND 0.9.10 serial reference
+
+This is the complete original application, including FASTQ/FASTA parsing,
+six-frame translation, tantan masking, seed indexing/filtering, search,
+affine-gap extension, traceback, database operations, and BLAST output.
+The original sources from ../diamond-sycl/src are retained locally in app/
+with their copyright/license notices. They remain under their original
+licenses (DIAMOND is GNU AGPL v3 or later; matrix tables are public domain;
+tantan and the timer have their original notices).
+
+Build with `make` (GCC C/C++17 and zlib) or standalone CMake. No GPU compiler,
+OpenMP, SIMD intrinsics, pthread library, or OS threads are used. Original
+16-score batch layouts are ordinary byte arrays evaluated by scalar loops;
+automatic vectorization is disabled for GCC. The scheduler's compatibility
+interface executes tasks immediately; thread-count options are fixed to one.
+Timers measure elapsed CPU computation using steady_clock.
+
+`make run` retains the original full benchmark:
+  ./main blastx -q ../diamond-sycl/long.fastq.gz -d ../diamond-sycl/ARDB.dmnd -o long_cur.m8 --tmpdir /dev/shm -p1
+Use `make run DMND_PATH=/directory/containing/original/data` to locate the
+same full input elsewhere. `make test` retains the original short test and
+does not substitute for standard validation. `make check` compares masking
+against the original, independently implemented tantan HMM, exhausts byte
+arithmetic, and compares alignment scores against independent integer DP.
+
+The large data archive is recorded in ../diamond-sycl/data.tar.bz.dvc:
+MD5 0ad96f44688d29c385e26d40f356c08a, 657709629 bytes. The original long
+query is absent from the checked-in tree. Missing/bad inputs retain native
+nonzero failure behavior; no input is fabricated or substituted.
+
+When the exact recovered archive members are available in
+../../.porting-state/porting_logs/diamond-serial/standard-data, Make selects
+them by default, otherwise it uses the original shared path above. This
+default expands to exactly the command that completed full standard validation;
+only data location differs from the original source recipe. Data are not staged.
+
+Masking repair retains the original forward/backward recurrence and HMM
+parameters, correcting matrix stride to 64, offset bounds to min(k,50), and
+packed-sequence addressing to actual lengths. Both computations start from
+the unmodified input. Exact byte comparison replaces strncmp, mismatches
+throw to the original main's nonzero error path, and allocations are freed.
+Actual computed serial masks feed the full search. Unlike the original
+GPU call, the validation path uses original tantan rather than comparing
+the optimized algorithm with itself. No GPU-match claim is made.
