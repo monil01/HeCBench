@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <climits>
 
 #define MAX_LOOP 25
 #define MAX_DIFF 0.15f
@@ -107,14 +109,20 @@ int main(int argc, char* argv[])
 
   // process the files
   std::ifstream coordinate_in_file (argv[1]);
-  int iteration = atoi(argv[2]);
-  // Serial has no GPU parallelism; cap outer iteration count so verification
-  // completes within CI timeout while still exercising the kernel logic.
-  if (iteration > 10) iteration = 10;
+  const int iteration = atoi(argv[2]);
+  if (iteration <= 0 || !coordinate_in_file.is_open())
+  {
+    std::cerr << "Invalid iteration count or input file" << std::endl;
+    return EXIT_FAILURE;
+  }
 
   if(coordinate_in_file.is_open())
   {
-    coordinate_in_file >> data_size;
+    if (!(coordinate_in_file >> data_size) || data_size <= 0 || data_size > INT_MAX / NUM_JOINTS)
+    {
+      std::cerr << "Invalid coordinate count" << std::endl;
+      return EXIT_FAILURE;
+    }
     std::cout << "# Data Size = " << data_size << std::endl;
   }
 
@@ -150,7 +158,15 @@ int main(int argc, char* argv[])
   int coeff_index = 0;
   while(coeff_index < data_size)
   {  
-    coordinate_in_file >> xTarget_tmp >> yTarget_tmp;
+    if (!(coordinate_in_file >> xTarget_tmp >> yTarget_tmp))
+    {
+      std::cerr << "Incomplete coordinate input" << std::endl;
+      delete[] xTarget_in_h;
+      delete[] yTarget_in_h;
+      delete[] angle_out_h;
+      delete[] angle_out_cpu;
+      return EXIT_FAILURE;
+    }
 
     for(int i = 0; i < NUM_JOINTS ; i++)
     {
@@ -164,6 +180,7 @@ int main(int argc, char* argv[])
   std::cout << "# Coordinates are read from file..." << std::endl;
 
   {
+    std::uint64_t executed_points = 0;
     auto start = std::chrono::steady_clock::now();
 
     for (int n = 0; n < iteration; n++) 
@@ -237,12 +254,15 @@ int main(int argc, char* argv[])
         angle_out_h[idx * NUM_JOINTS + 0] = angle_out[0];
         angle_out_h[idx * NUM_JOINTS + 1] = angle_out[1];
         angle_out_h[idx * NUM_JOINTS + 2] = angle_out[2];
+        ++executed_points;
       }
     }
 
     auto end = std::chrono::steady_clock::now();
     auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     std::cout << "Average kernel execution time " << (time * 1e-3f) / iteration << " (us)\n";
+    std::cout << "# Completed iterations = " << iteration << ", point executions = " << executed_points
+              << ", pivot stages = " << executed_points * MAX_LOOP * NUM_JOINTS << '\n';
   }
 
   // CPU
@@ -275,5 +295,5 @@ int main(int argc, char* argv[])
   else 
     std::cout << "PASS\n";
 
-  return 0;
+  return error ? EXIT_FAILURE : EXIT_SUCCESS;
 }
