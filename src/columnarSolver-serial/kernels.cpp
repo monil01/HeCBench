@@ -1,0 +1,166 @@
+float LCG_random_float(unsigned int * seed) {
+  const unsigned int m = 2147483648;
+  const unsigned int a = 26757677;
+  const unsigned int c = 1;
+  *seed = (a * (*seed) + c) % m;
+  return (float) (*seed) / (float) m;
+}
+
+// Only undefined direct key-array endpoint is corrected; RNG itself unchanged.
+static int random_key_index(unsigned int *state) {
+  int i=static_cast<int>(LCG_random_float(state)*KEY_LENGTH);
+  return i<KEY_LENGTH?i:KEY_LENGTH-1;
+}
+
+void LCG_random_init(unsigned int * seed) {
+  const unsigned int m = 2147483648;
+  const unsigned int a = 26757677;
+  const unsigned int c = 1;
+  *seed = (a * (*seed) + c) % m;
+}
+
+void decrypt(const int* encrypted, const int* key, int* decrypted) {
+
+  int columns[KEY_LENGTH][SECTION_CONSTANT+1];
+  int offset = 0;
+  int colLength[KEY_LENGTH];
+
+  for (int j=0; j<KEY_LENGTH; ++j) {
+    colLength[j] = ENCRYPTEDLEN / KEY_LENGTH;
+    if (j < ENCRYPTEDLEN % KEY_LENGTH)
+      colLength[j]++;
+  }
+
+  for (int keyPos=0; keyPos < KEY_LENGTH; ++keyPos) {
+    offset = 0;
+    for (int i=0; i<KEY_LENGTH; ++i)
+      if (key[i] < key[keyPos])
+        offset += colLength[i];
+
+    for (int j=0; j<colLength[keyPos]; ++j)   
+      columns[key[keyPos]][j] = encrypted[offset+j];          
+  } 
+
+  for (int j=0; j<ENCRYPTEDLEN; ++j) 
+    decrypted[j] = columns[key[j % KEY_LENGTH]][j / KEY_LENGTH];  
+} 
+
+void swapElements(int *key, int posLeft, int posRight) {
+  if (posLeft != posRight)
+  {
+    key[posLeft] -= key[posRight];
+    key[posRight] += key[posLeft];
+    key[posLeft] = key[posRight] - key[posLeft];
+  }
+}
+
+void swapBlock(int *key, int posLeft, int posRight, int length) {  
+  for (int i=0; i<length; i++) 
+    swapElements(key, (posLeft+i)%KEY_LENGTH, (posRight+i)%KEY_LENGTH);
+}
+
+bool decodeKernel(
+  const float *__restrict d_scores, 
+    const int *__restrict d_encrypted,
+  const unsigned int*__restrict globalState, 
+          int *__restrict d_decrypted,
+  const float *__restrict shared_scores, int idx, int climbs=CLIMBINGS) {
+  if(!d_scores||!d_encrypted||!globalState||!d_decrypted||!shared_scores||idx<0||idx>=THREADS||climbs<=0)return false;
+
+  int key[KEY_LENGTH];
+  int localDecrypted[ENCRYPTEDLEN];  
+  int bestLocalDecrypted[ENCRYPTEDLEN];  
+  int leftLetter = 0;
+  int rightLetter = 0;
+  int backupKey[KEY_LENGTH];
+  int shiftHelper[KEY_LENGTH];
+  int blockStart, blockEnd;
+  int l,f,t,t0,n,ff,tt;
+  float tempScore = 0.f;
+  float bestScore = CAP;
+  int j = 0;
+
+  unsigned int localState = globalState[idx];
+
+  for (j=0; j<KEY_LENGTH; ++j) 
+    key[j]=j;
+
+  for (j=0; j<KEY_LENGTH; ++j) {
+    swapElements(key, j, random_key_index(&localState));
+  }
+
+  for (int cycles=0; cycles<climbs; ++cycles) {  
+
+    for (j=0; j<KEY_LENGTH;j++)
+      backupKey[j] = key[j];
+
+    tempScore = 0.f;
+
+    int branch = LCG_random_float(&localState)*100; 
+
+    if (branch < HEUR_THRESHOLD_OP1)
+    {
+      for (j=0; j<1+LCG_random_float(&localState)*OP1_HOP; j++) 
+      {
+        leftLetter = random_key_index(&localState);   
+        rightLetter = random_key_index(&localState); 
+        swapElements(key, leftLetter, rightLetter);
+      }            
+    }
+
+    else if (branch < HEUR_THRESHOLD_OP2)
+    {
+      for (j=0; j< 1+LCG_random_float(&localState)*OP2_HOP;j++)
+      {
+        blockStart = LCG_random_float(&localState)*KEY_LENGTH;
+        blockEnd = LCG_random_float(&localState)*KEY_LENGTH;
+        swapBlock(key, blockStart, blockEnd, 1+LCG_random_float(&localState)*(abs((blockStart-blockEnd))-1));
+      }
+    }
+
+    else 
+    {
+      l = 1 + LCG_random_float(&localState)*(KEY_LENGTH-2);
+      f = LCG_random_float(&localState)*(KEY_LENGTH-1);
+      t = (f+1+(LCG_random_float(&localState)*(KEY_LENGTH-2)));
+      t = t % KEY_LENGTH;
+
+      for (j=0; j< KEY_LENGTH;j++)
+        shiftHelper[j] = key[j];
+
+      t0 = (t-f+KEY_LENGTH) % KEY_LENGTH;
+      n = (t0+l) % KEY_LENGTH;
+
+      for (j=0; j<n;j++) 
+      {
+        ff = (f+j) % KEY_LENGTH;
+        tt = (((t0+j)%n)+f)%KEY_LENGTH;
+        key[tt] = shiftHelper[ff];
+      }        
+    }      
+
+    decrypt(d_encrypted, key, localDecrypted);    
+
+    for (j=0; j<ENCRYPTEDLEN-1; ++j) {
+      tempScore += shared_scores[ALPHABET*localDecrypted[j] + localDecrypted[j+1]];
+    }
+
+    if (tempScore < bestScore) {
+      bestScore = tempScore;
+      for (j=0; j<ENCRYPTEDLEN; ++j) {
+        bestLocalDecrypted[j] = localDecrypted[j];
+      }
+    }    
+
+    else 
+    {
+      for (j=0; j<KEY_LENGTH;j++)
+        key[j] = backupKey[j];      
+    }
+  }
+
+  for (j=0; j<ENCRYPTEDLEN; ++j)
+    d_decrypted[idx*ENCRYPTEDLEN+j] = bestLocalDecrypted[j];
+  return true;
+}
+
