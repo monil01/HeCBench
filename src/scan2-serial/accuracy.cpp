@@ -1,0 +1,131 @@
+// Independent mathematical recurrence, not a call to the production tree.
+#include "scan.h"
+#include <limits>
+#include <stdexcept>
+#include <iomanip>
+
+static unsigned long long checked=0;
+static void equal(const std::vector<float> &a,const std::vector<float> &b) {
+  if(a.size()!=b.size()) throw std::runtime_error("shape mismatch");
+  for(unsigned i=0;i<a.size();++i) {
+    ++checked;
+    if(!std::isfinite(a[i]) || std::memcmp(&a[i],&b[i],sizeof(float)))
+      throw std::runtime_error("FP32 bit mismatch at "+std::to_string(i));
+  }
+}
+static float roundedAdd(float a,float b) {
+  // Binary64 exactly represents the sum of two finite binary32 operands here.
+  return static_cast<float>(static_cast<double>(a)+static_cast<double>(b));
+}
+static void oracle(unsigned steps,unsigned size,const float *input,
+                   std::vector<float> &out,std::vector<float> *sums) {
+  std::vector<float> v(size);
+  for(unsigned base=0;base<out.size();base+=size) {
+    for(unsigned j=0;j<size;++j) v[j]=input[base+j];
+    // Descending updates read only the previous stride's values.
+    for(unsigned distance=1;distance<steps;distance*=2)
+      for(unsigned j=size;j-->distance;) v[j]=roundedAdd(v[j-distance],v[j]);
+    if(sums) (*sums)[base/size]=v.back();
+    out[base]=0;
+    for(unsigned j=1;j<size;++j) out[base+j]=v[j-1];
+  }
+}
+static void caseCheck(unsigned n,unsigned block,bool random) {
+  ScanBuffers actual(n,block);
+  std::vector<float> input(n);
+  if(random) fillRandom<float>(input.data(),n,1,0,255);
+  else for(unsigned i=0;i<n;++i)
+    input[i]=(i%7==0?1048576.f:(i%7==1?-1048576.f:(i%3==0?.03125f:-.125f)));
+  // Construct hierarchy independently using exponent products, not constructor.
+  unsigned passes=0;
+  unsigned long long power=block;
+  while(power<n) { ++passes; power*=block; }
+  if(passes!=actual.output.size()) throw std::runtime_error("pass count");
+  std::vector<std::vector<float>> out(passes),sums(passes);
+  unsigned len=n;
+  for(unsigned p=0;p<passes;++p) {
+    out[p].resize(len); sums[p].resize(len/block);
+    oracle(block,block,p?sums[p-1].data():input.data(),out[p],&sums[p]);
+    bScan(block,len,p?actual.sums[p-1].data():input.data(),actual.output[p].data(),
+          actual.sums[p].data(),actual.work.data(),actual.cache.data());
+    equal(actual.output[p],out[p]); equal(actual.sums[p],sums[p]);
+    len/=block;
+  }
+  std::vector<float> top(len);
+  oracle(block,len,sums.back().data(),top,nullptr);
+  pScan(block,len,actual.sums.back().data(),actual.temp.data(),
+        actual.work.data(),actual.cache.data());
+  equal(actual.temp,top);
+  for(unsigned p=passes;p-->0;) {
+    const auto &add=p+1==passes?top:out[p+1];
+    for(unsigned j=0;j<out[p].size();++j)
+      out[p][j]=roundedAdd(out[p][j],add[j/block]);
+    bAddition(block,actual.output[p].size(),
+              p+1==passes?actual.temp.data():actual.output[p+1].data(),
+              actual.output[p].data());
+    equal(actual.output[p],out[p]);
+  }
+  // Separate exact-real prefix, independent of the hierarchical oracle.
+  // Only cases with a complete top scan assert a full mathematical prefix.
+  if(len<=block) {
+    double prefix=0,maxError=0;
+    unsigned depth=0;
+    for(unsigned v=n;v>1;v/=2) ++depth;
+    depth+=passes; // at most log2(n) tree edges plus hierarchy additions
+    double unit=std::numeric_limits<float>::epsilon()/2.0;
+    double gamma=depth*unit/(1-depth*unit);
+    for(unsigned i=0;i<n;++i) {
+      double error=std::fabs(static_cast<double>(actual.output[0][i])-prefix);
+      if(error>maxError) maxError=error;
+      // Positive-input standard forward-error bound gamma_depth * exact sum.
+      // No alteration of the source comparator or its .001 tolerance.
+      double bound=gamma*std::fabs(prefix);
+      if(random && error>bound) throw std::runtime_error("real prefix bound");
+      prefix+=input[i];
+    }
+    std::cout<<"math n="<<n<<" block="<<block<<" max_abs_error="<<maxError<<"\n";
+  }
+  actual.run(input.data()); equal(actual.output[0],out[0]);
+  if(random && n==33554432) {
+    float left=0,error=0,norm=0;
+    for(unsigned i=1;i<n;++i) {
+      left=roundedAdd(input[i-1],left);
+      float d=static_cast<float>(static_cast<double>(out[0][i])-left);
+      float square=static_cast<float>(static_cast<double>(d)*d);
+      float refSquare=static_cast<float>(static_cast<double>(out[0][i])*out[0][i]);
+      error=roundedAdd(error,square); norm=roundedAdd(norm,refSquare);
+    }
+    float ratio=std::sqrt(error)/std::sqrt(norm);
+    if(!std::isfinite(ratio)) throw std::runtime_error("native norm nonfinite");
+    std::cout<<std::setprecision(9)<<"independent native FP32 norm ratio="<<ratio
+             <<" threshold=0.001 result="<<(ratio<.001f?"PASS":"FAIL")<<"\n";
+    if(ratio>=.001f) throw std::runtime_error("native norm FAIL");
+  }
+  std::cout<<"stages n="<<n<<" block="<<block<<" passes="<<passes<<" top="<<len<<" exact\n";
+}
+int main(int argc,char **argv) {
+  try {
+    for(unsigned n: {4u,8u,16u,32u,256u,512u,1024u,8192u})
+      for(unsigned b: {2u,4u,16u,256u})
+        if(b<=n/2) { caseCheck(n,b,true); caseCheck(n,b,false); }
+    // Explicit source partial-window pScan: 512 values, strides below256.
+    std::vector<float> input(512,1),out(512),expected(512),work(512),cache(512);
+    oracle(256,512,input.data(),expected,nullptr);
+    pScan(256,512,input.data(),out.data(),work.data(),cache.data());
+    equal(out,expected);
+    if(out[511]!=256.f) throw std::runtime_error("partial window changed");
+    float zeros[4]={0,0,0,0},values[4]={0,1,2,3};
+    if(compare<float>(zeros,zeros,4,.001f)) throw std::runtime_error("zero norm");
+    for(float invalid:{std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()}) {
+      values[2]=invalid;
+      if(compare<float>(values,zeros,4,.001f)) throw std::runtime_error("nonfinite");
+    }
+    float huge[4]={0,1e30f,1e30f,1e30f};
+    if(compare<float>(huge,huge,4,.001f)) throw std::runtime_error("overflow norm");
+    if(argc==1 || std::strcmp(argv[1],"--small"))
+      caseCheck(33554432,256,true);
+    std::cout<<"PASS independent FP32 stage entries="<<checked<<"\n";
+  } catch(const std::exception &e) {
+    std::cerr<<"FAIL "<<e.what()<<'\n'; return 1;
+  }
+}

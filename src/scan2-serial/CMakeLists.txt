@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(scan2_serial LANGUAGES CXX)
+add_executable(scan2-serial main.cpp scan.cpp)
+add_executable(scan2-accuracy accuracy.cpp scan.cpp)
+foreach(target scan2-serial scan2-accuracy)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off -fno-tree-vectorize -fno-tree-slp-vectorize)
+endforeach()
