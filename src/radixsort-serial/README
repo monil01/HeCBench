@@ -1,0 +1,40 @@
+Full phased single-thread Radixsort reference, derived from NVIDIA OMP/CUDA
+source. Original license notices retained. No generic radix/stdsort replacement,
+authored SIMD, templates, threads or offload. uint4 is four scalar fields.
+
+    make
+    make run
+
+Original standard is ./main 1000:4194304 uint32 keys, srand(95123),32bits,
+eight4-bit passes per repetition. Every repetition executes all local ranks,
+counters, hierarchical scans and reorders, even when already sorted. Input is
+NOT restored between repetitions (source behavior); no caching or early exit.
+CLI remains one positive repeat argument, with no alternate/reduced size mode.
+
+Pipeline preserves512-key local blocks (128lanes x4), source vector/warp/block
+prefix rank, shared scatter bank mapping and barrier-separated gather;256-key
+digit boundary blocks; radix-major counter order; three-stage1024-element local
+scan/top-element scan/uniform update; source global destination formulas.
+Serial warp prefixes are exact associative uint32 sums. Both CUDA naive scan
+and OMP warp hierarchy are covered by the CPU source-equation validation model.
+
+Sources expose keys-only sorting, not a separate key/value sorter. The added
+radixSortKeyValues API carries opaque uint32 payloads through the IDENTICAL
+source rank/scatter/reorder permutation, without templates or a new algorithm.
+It has no separate benchmark CLI and does not change default execution.
+Original source keyBits rounds up to a whole4-bit step; this behavior is retained.
+The original verifier's optional index-value branch is retained with bounds guard.
+
+Make/CMake compile only main.cpp, RadixSort.cpp, Scan.cpp. *_kernels.cpp files
+remain included codelets, not separate objects. All headers are owned.
+Native sorted-order predicate/output remains; extra uint64 sum/square integrity
+checks and optional RADIXSORT_RESULTS export are OUTSIDE original compute timing.
+Bad CLI/helper shapes and allocations fail safely; numerical comparisons are exact.
+
+accuracy.cpp supplies literal phase CPU equations (snapshot collectives from
+OMP/CUDA) and an independent comparison-sort oracle. qsort appears ONLY in tests,
+never production. Tests cover every original-size intermediate pass, full-size
+stable key/index output,98 stable index/opaque-payload cases, partial nibbles,
+duplicates/high bits and uint32-wrap batched scans. Native/SAN guard_test.py and
+all-key validate_results.py complete verification. Evidence/checkpoints reside
+only in .porting-state/porting_logs/radixsort-serial.
