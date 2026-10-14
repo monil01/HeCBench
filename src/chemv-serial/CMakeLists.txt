@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.10)
+project(chemv_serial LANGUAGES C CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -ffp-contract=off)
+add_executable(chemv-accuracy accuracy.cpp)
+target_compile_features(chemv-accuracy PRIVATE cxx_std_17)
+target_compile_options(chemv-accuracy PRIVATE -ffp-contract=off)
