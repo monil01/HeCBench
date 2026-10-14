@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.10)
+project(rainflow_serial LANGUAGES C CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_include_directories(main PRIVATE ../rainflow-cuda)
+add_executable(rainflow-accuracy accuracy.cpp)
+target_compile_features(rainflow-accuracy PRIVATE cxx_std_17)
+target_include_directories(rainflow-accuracy PRIVATE ../rainflow-cuda)
