@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(accuracy_serial LANGUAGES CXX)
+add_executable(accuracy-serial main.cpp)
+target_compile_features(accuracy-serial PRIVATE cxx_std_17)
+target_include_directories(accuracy-serial PRIVATE ../accuracy-cuda)

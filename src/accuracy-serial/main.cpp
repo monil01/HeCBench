@@ -2,6 +2,31 @@
 #include <stdlib.h>
 #include <chrono>
 #include <random>
+#include <algorithm>
+#include <vector>
+
+// Independent oracle: select the top-K (value, original column) records.
+// The source ranks tied values by increasing column, including the label.
+static int selected_labels(int rows, int cols, int k,
+                           const float* data, const int* labels) {
+  std::vector<int> columns(cols);
+  int hits = 0;
+  for (int row = 0; row < rows; ++row) {
+    for (int col = 0; col < cols; ++col) columns[col] = col;
+    auto earlier = [&](int left, int right) {
+      const float a = data[(size_t)row * cols + left];
+      const float b = data[(size_t)row * cols + right];
+      return a > b || (a == b && left < right);
+    };
+    const int selected = std::min(k, cols);
+    if (selected < cols)
+      std::nth_element(columns.begin(), columns.begin() + selected,
+                       columns.end(), earlier);
+    hits += std::find(columns.begin(), columns.begin() + selected,
+                      labels[row]) != columns.begin() + selected;
+  }
+  return hits;
+}
 #include "reference.h"
 
 int main(int argc, char* argv[])
@@ -14,6 +39,8 @@ int main(int argc, char* argv[])
   const int ndims = atoi(argv[2]);
   const int top_k = atoi(argv[3]);
   const int repeat = atoi(argv[4]);
+  if (nrows < 4 || ndims <= 0 || top_k < 0 || repeat <= 0 ||
+      (size_t)nrows * ndims > 2147483647u) return 1;
 
   const int data_size = nrows * ndims;
 
@@ -35,8 +62,16 @@ int main(int argc, char* argv[])
   }
 
   int count_ref = reference(nrows, ndims, top_k, data, label);
+  const int independently_selected = selected_labels(nrows, ndims, top_k, data, label);
+  if (independently_selected != count_ref) {
+    fprintf(stderr, "FAIL independent top-K selection oracle\n");
+    free(label);
+    free(data);
+    return 1;
+  }
 
   int count[1];
+  bool all_ok = true;
 
   for (int ngrid = nrows / 4; ngrid <= nrows; ngrid += nrows / 4) {
 
@@ -68,11 +103,12 @@ int main(int argc, char* argv[])
     printf("Average execution time of accuracy kernel: %f (us)\n", (time * 1e-3f) / repeat);
 
     bool ok = (count[0] == count_ref);
+    all_ok = all_ok && ok;
     printf("%s\n", ok ? "PASS" : "FAIL");
   }
 
   free(label);
   free(data);
 
-  return 0;
+  return all_ok ? 0 : 1;
 }

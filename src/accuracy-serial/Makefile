@@ -49,3 +49,9 @@ clean:
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 8192 10000 10 100
+
+check: accuracy-test
+	./accuracy-test
+
+accuracy-test: accuracy_test.cpp main.cpp ../accuracy-cuda/reference.h
+	$(CC) $(CFLAGS) accuracy_test.cpp -o $@
