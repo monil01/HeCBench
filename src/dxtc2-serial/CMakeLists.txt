@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(dxtc2_serial LANGUAGES C CXX)
+add_executable(dxtc2-serial block.cpp main.cpp ../boxfilter-sycl/shrUtils.cpp)
+target_compile_features(dxtc2-serial PRIVATE cxx_std_17)
+target_include_directories(dxtc2-serial PRIVATE ../boxfilter-sycl)
+target_compile_options(dxtc2-serial PRIVATE -ffp-contract=off)
