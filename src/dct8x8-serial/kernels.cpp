@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 /*
  * Copyright 1993-2010 NVIDIA Corporation.  All rights reserved.
  *
@@ -69,97 +68,48 @@ inline void IDCT8(float *D){
 }
 
 
-inline unsigned int iDivUp(unsigned int dividend, unsigned int divisor){
-    return dividend / divisor + (dividend % divisor != 0);
-}
-
-void DCT8x8(
-    float* d_Dst,
-    const float* d_Src,
-    unsigned int stride,
-    unsigned int imageH,
-    unsigned int imageW,
-    int dir
-){
-    size_t team_X = iDivUp(imageW, BLOCK_X);
-    size_t team_Y = iDivUp(imageH, BLOCK_Y);
-    size_t teams = team_X * team_Y;
-    size_t threads = BLOCK_X * (BLOCK_Y / BLOCK_SIZE);
-
-    if (dir == DCT_FORWARD)  {
-      {
-        float l_Transpose[BLOCK_Y * (BLOCK_X+1)];
-        {
-          const unsigned int    localX = omp_get_thread_num() % BLOCK_X; 
-          const unsigned int    localY = BLOCK_SIZE * (omp_get_thread_num() / BLOCK_X); 
-          const unsigned int modLocalX = localX & (BLOCK_SIZE - 1);
-          const unsigned int   globalX = (omp_get_team_num() % team_X) * BLOCK_X + localX;
-          const unsigned int   globalY = (omp_get_team_num() / team_X) * BLOCK_Y + localY;
-
-          //Process only full blocks
-          if( (globalX - modLocalX + BLOCK_SIZE - 1 < imageW) && (globalY + BLOCK_SIZE - 1 < imageH) ) {
-
-            float *l_V = &l_Transpose[localY * (BLOCK_X+1) + localX];
-            float *l_H = &l_Transpose[(localY + modLocalX) * (BLOCK_X+1) + localX - modLocalX];
-            d_Src += globalY * stride + globalX;
-            d_Dst += globalY * stride + globalX;
-
-            float D[8];
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                l_V[i * (BLOCK_X + 1)] = d_Src[i * stride];
-
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                D[i] = l_H[i];
-            DCT8(D);
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                l_H[i] = D[i];
-
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                D[i] = l_V[i * (BLOCK_X + 1)];
-            DCT8(D);
-
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                d_Dst[i * stride] = D[i];
-
-          }
+// Preserve the source 32 x 16 tile and its horizontal-then-vertical
+// dependency order. Each phase visits all 64 logical source threads before
+// the next phase reads shared tile storage.
+void DCT8x8(float *dst, const float *src, unsigned int stride,
+            unsigned int imageH, unsigned int imageW, int dir)
+{
+    for (unsigned int by = 0; by < imageH; by += BLOCK_Y) {
+        for (unsigned int bx = 0; bx < imageW; bx += BLOCK_X) {
+            float tile[BLOCK_Y * (BLOCK_X + 1)];
+            for (unsigned int ly = 0; ly < BLOCK_Y; ly += BLOCK_SIZE) {
+                if (by + ly + BLOCK_SIZE > imageH) continue;
+                for (unsigned int lx = 0; lx < BLOCK_X; ++lx) {
+                    if (bx + (lx & ~(BLOCK_SIZE - 1)) + BLOCK_SIZE > imageW) continue;
+                    for (unsigned int i = 0; i < BLOCK_SIZE; ++i)
+                        tile[(ly + i) * (BLOCK_X + 1) + lx] =
+                            src[(by + ly + i) * stride + bx + lx];
+                }
+            }
+            for (unsigned int ly = 0; ly < BLOCK_Y; ly += BLOCK_SIZE) {
+                if (by + ly + BLOCK_SIZE > imageH) continue;
+                for (unsigned int lx = 0; lx < BLOCK_X; ++lx) {
+                    const unsigned int mod = lx & (BLOCK_SIZE - 1);
+                    if (bx + lx - mod + BLOCK_SIZE > imageW) continue;
+                    float *row = &tile[(ly + mod) * (BLOCK_X + 1) + lx - mod];
+                    float D[8];
+                    for (unsigned int i = 0; i < BLOCK_SIZE; ++i) D[i] = row[i];
+                    if (dir == DCT_FORWARD) DCT8(D); else IDCT8(D);
+                    for (unsigned int i = 0; i < BLOCK_SIZE; ++i) row[i] = D[i];
+                }
+            }
+            for (unsigned int ly = 0; ly < BLOCK_Y; ly += BLOCK_SIZE) {
+                if (by + ly + BLOCK_SIZE > imageH) continue;
+                for (unsigned int lx = 0; lx < BLOCK_X; ++lx) {
+                    if (bx + (lx & ~(BLOCK_SIZE - 1)) + BLOCK_SIZE > imageW) continue;
+                    float D[8];
+                    for (unsigned int i = 0; i < BLOCK_SIZE; ++i)
+                        D[i] = tile[(ly + i) * (BLOCK_X + 1) + lx];
+                    if (dir == DCT_FORWARD) DCT8(D); else IDCT8(D);
+                    for (unsigned int i = 0; i < BLOCK_SIZE; ++i)
+                        dst[(by + ly + i) * stride + bx + lx] = D[i];
+                }
+            }
         }
-      }
     }
-    else {
-      {
-        float l_Transpose[BLOCK_Y * (BLOCK_X+1)];
-        {
-          const unsigned int    localX = omp_get_thread_num() % BLOCK_X; 
-          const unsigned int    localY = BLOCK_SIZE * (omp_get_thread_num() / BLOCK_X); 
-          const unsigned int modLocalX = localX & (BLOCK_SIZE - 1);
-          const unsigned int   globalX = (omp_get_team_num() % team_X) * BLOCK_X + localX;
-          const unsigned int   globalY = (omp_get_team_num() / team_X) * BLOCK_Y + localY;
-
-          //Process only full blocks
-          if( (globalX - modLocalX + BLOCK_SIZE - 1 < imageW) && (globalY + BLOCK_SIZE - 1 < imageH) ) {
-
-            float *l_V = &l_Transpose[localY * (BLOCK_X+1) + localX];
-            float *l_H = &l_Transpose[(localY + modLocalX) * (BLOCK_X+1) + localX - modLocalX];
-            d_Src += globalY * stride + globalX;
-            d_Dst += globalY * stride + globalX;
-
-            float D[8];
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                l_V[i * (BLOCK_X + 1)] = d_Src[i * stride];
-
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                D[i] = l_H[i];
-            IDCT8(D);
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                l_H[i] = D[i];
-
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                D[i] = l_V[i * (BLOCK_X + 1)];
-            IDCT8(D);
-            for(unsigned int i = 0; i < BLOCK_SIZE; i++)
-                d_Dst[i * stride] = D[i];
-          }
-        }
-     }
-   }
 }
