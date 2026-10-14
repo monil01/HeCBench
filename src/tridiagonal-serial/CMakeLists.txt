@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(tridiagonal_serial LANGUAGES C CXX)
+add_executable(tridiagonal-serial main.cpp shrUtils.cpp cmd_arg_reader.cpp)
+target_compile_features(tridiagonal-serial PRIVATE cxx_std_17)
+target_compile_definitions(tridiagonal-serial PRIVATE BENCH_ITERATIONS=100 UNIX)
+target_compile_options(tridiagonal-serial PRIVATE -ffp-contract=off)
