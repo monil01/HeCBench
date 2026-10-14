@@ -1,0 +1,59 @@
+PNS — plain scalar original OMP/CUDA Petri-net simulation.
+
+    make
+    make run
+
+Original Make standard is EXACT ./main 22 100000 1000000. Three original CLI
+arguments N S T are positive int32. Original packed grid requires even N; unsafe
+odd N, int32/workspace/step-overflow cases reject instead of silently changing
+the grid. Metadata separately requests ./main 5000 100 100; this is tested, NOT
+a replacement for the original Make standard. No repeat/burn-in/other mode exists.
+
+main.cpp is the sole compiled translation unit. It includes rand_gen.cpp then
+petri_kernel.cpp as original source does. Parent-only kernel context is required;
+do not separately link the included .cpp files. No shared OMP stub/runtime/GPU
+helpers required. Make/CMake compile with a plain C++17 host compiler.
+
+Every original stage retained: source750000000byte batch geometry, all logical
+trajectories/teams and256lanes, init packed places, phased624word MT state, three
+256/256/112 transition groups, all enabled/conflict/snapshotdecrement/increment
+barriers, step+=312, unsigned-byte reward extraction, FP32 lane accumulation,
+256lane tree and host sequential FP32 four moments. S100000 executes321 MTcycles
+and200304 proposed transitions PER trajectory, not100000 individual proposals.
+Source discarded tempering never changes MT state: no standard tempered RNG
+substitution. Seeds follow local team ID +5489*(batch_offset+1), uint32 modulo.
+Each team's conflict memory persists across batches exactly as source controller.
+
+IMPORTANT source hazards/P1: initial conflict allocation undefined is definedzero;
+OMP quarter-sized allocation repaired to CUDA-sized full state. Original signed
+char wrap made explicit modulo256/signed8 enable, reward remains unsigned8. Signed
+seed overflow defined uint32; aliasing MT reward scratch replaced by same FP32/int
+lane arrays. Original duplicate proposals race: saved decrements may overwrite
+the same marks; increments are NOT atomic. Canonical scalar order is phase then
+ascending lane, serializing increments. This is NOT a race-free ideal Petri net,
+nor an exact promise of hardware race outcomes. Duplicate cases intentionally
+demonstrate nonconservation; ordinary isolated transitions conserve tokens.
+Do not deduplicate, change conflict policy or replace with a Markov simulation.
+FP32 moments may suffer cancellation; do not clamp/recompute them in double.
+
+No authored SIMD/templates/threads/offload/resultcache or skipped trajectories.
+Source timing/output labels unchanged. Original source has NO PASS predicate or
+numerical tolerance: its output is four statistics. Tests compare exact source
+phase arrays, full trajectory rewards and formatted statistics; no new tolerance
+is applied to production. Integer-moment independent fixture checks additionally
+allow at most0.01 absolute for the source FP32 reduction's known rounding.
+
+Optional validation exports (outside kernel timing): PNS_RESULTS writes all T
+native FP32 vars then T int32 maxima, no header; PNS_PROGRESS logs batch counts.
+They do not alter seeds/workload. Full original output is8000000bytes.
+
+accuracy.cpp/source_model.py: mechanically lifted ORIGINAL statement bodies
+between barriers (test-only), every phase/MT/place/conflict/reward array checked.
+Independent MT inverse-tempering, event/incidence transition math, known Petri
+fixtures, conservation/races/bytewrap and analytic host/reward moments are separate
+oracles. validate.py compares native/CMake/SAN full output arrays and CLI guards.
+validate_standard.py independently checks ALL completed million output records
+and reconstructs original FP32 host moments; accuracy standard results.bin checks
+source-derived samples in every batch with earlier stamp history (not full replay).
+Evidence, exact commands, source compromises and lifecycle status live under
+.porting-state/porting_logs/pns-serial/. A long running standard is NOT a PASS.
