@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(extend2_serial LANGUAGES C CXX)
+add_executable(main main.cpp read_data.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -fsigned-char)
