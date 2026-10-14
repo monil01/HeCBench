@@ -9,4 +9,10 @@ clean:
 	rm -rf $(program)
 
 run: $(program)
-	./$(program) 5
+	./$(program) 10000
+
+accuracy: accuracy.c main.c
+	$(CC) $(CFLAGS) accuracy.c -o $@
+
+check: accuracy
+	./accuracy
