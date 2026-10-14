@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(adamw_serial LANGUAGES CXX)
+add_executable(adamw-serial main.cpp)
+target_compile_features(adamw-serial PRIVATE cxx_std_17)
+target_compile_options(adamw-serial PRIVATE -ffp-contract=off)
+add_executable(adamw-accuracy EXCLUDE_FROM_ALL accuracy.cpp)
+target_compile_features(adamw-accuracy PRIVATE cxx_std_17)
+target_compile_options(adamw-accuracy PRIVATE -ffp-contract=off)
