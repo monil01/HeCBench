@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(sort_serial LANGUAGES C CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(sort-accuracy accuracy.cpp)
+target_compile_features(sort-accuracy PRIVATE cxx_std_17)
