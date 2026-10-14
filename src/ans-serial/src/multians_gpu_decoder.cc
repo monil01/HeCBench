@@ -9,6 +9,10 @@
  *****************************************************************************/
 
 #include "cuhd_gpu_decoder.h"
+#include <vector>
+#include <algorithm>
+#include <stdexcept>
+#include <limits>
 
 //#include <thrust/device_ptr.h>
 //#include <thrust/scan.h>
@@ -59,10 +63,10 @@ inline void decode_subsequence(
       // shift to start
       if(current_subsequence == 0 || subsequences_processed == 0) {
 
-        copy_next <<= bits_in_unit - at;
+        copy_next = at == 0 ? 0 : copy_next << (bits_in_unit - at);
 
-        next >>= at;
-        window >>= at;
+        next = at == bits_in_unit ? 0 : next >> at;
+        window = at == bits_in_unit ? 0 : window >> at;
         window |= copy_next;
       }
 
@@ -110,10 +114,10 @@ inline void decode_subsequence(
           ++in_pos;
           load_next();
           at -= bits_in_unit;
-          window >>= at;
-          next >>= at;
+          window = at == bits_in_unit ? 0 : window >> at;
+          next = at == bits_in_unit ? 0 : next >> at;
 
-          copy_next <<= bits_in_unit - at;
+          copy_next = at == 0 ? 0 : copy_next << (bits_in_unit - at);
           window |= copy_next;
         }
 
@@ -180,10 +184,10 @@ inline void decode_subsequence(
 
         else {
           at -= bits_in_unit;
-          window >>= at;
-          next >>= at;
+          window = at == bits_in_unit ? 0 : window >> at;
+          next = at == bits_in_unit ? 0 : next >> at;
 
-          copy_next <<= bits_in_unit - at;
+          copy_next = at == 0 ? 0 : copy_next << (bits_in_unit - at);
           window |= copy_next;
         }
       }
@@ -192,286 +196,114 @@ inline void decode_subsequence(
       last_at = at;
     }
 
+// Persistent scalar contexts implement every logical lane and barrier round.
+struct ANSLane {
+  std::uint32_t current=0, in_pos=0, processed=0, last_unit=0, last_bit=0;
+  std::uint32_t symbols=0, last_at=0, out=0, next_out=0;
+  UNIT_TYPE window=0, next=0;
+  STATE_TYPE state=0, last_state=0;
+  bool synced=false;
+  uint4 pending[4] = {};
+  unsigned writes=0;
+};
+
 void phase1_decode_subseq(
-    size_t num_sequences, 
-    size_t threads_per_block,
-    std::uint32_t subsequence_size,
-    std::uint32_t total_num_subsequences,
-    std::uint32_t table_size,
-    UNIT_TYPE* in_ptr,
-    const uint* __restrict__ table,
-    uint4* sync_points,
-    const std::uint32_t bits_in_unit,
-    const std::uint32_t number_of_states,
-    const STATE_TYPE initial_state,
-    const std::uint32_t initial_bit) {
-
-  {
-  {
-     
-  std::uint32_t gid = omp_get_team_num() * threads_per_block + omp_get_thread_num(); 
-  if (gid * 4 < total_num_subsequences) {
-
-    std::uint32_t current_subsequence = gid * 4;
-    std::uint32_t in_pos = gid * subsequence_size * 4;
-
-    // mask
-    const UNIT_TYPE mask = (UNIT_TYPE) (0) - 1;
-
-    // shift right
-    const std::uint32_t shift = bits_in_unit - table_size;
-
-    std::uint32_t out_pos = 0;
-    std::uint32_t next_out_pos = 0;
-    std::uint8_t* out_ptr = 0;
-
-    // current state
-    STATE_TYPE state = initial_state;
-
-    // sliding window
-    UNIT_TYPE window = in_ptr[in_pos];
-    UNIT_TYPE next = in_ptr[in_pos + 1];
-
-    // start bit of last codeword in this subsequence
-    std::uint32_t last_word_unit = 0;
-    std::uint32_t last_word_bit = 0;
-
-    // last state in this subsequence
-    STATE_TYPE last_state;
-
-    // number of symbols found in this subsequence
-    std::uint32_t num_symbols = 0;
-
-    // bit position of next codeword
-    std::uint32_t last_at = (gid == 0) ?
-      bits_in_unit - initial_bit : 0;
-
-    std::uint32_t subsequences_processed = 0;
-    bool synchronised_flag = false;
-
-    std::uint32_t last_subsequence = threads_per_block * (omp_get_team_num() + 1) * 4;
-    if(last_subsequence > total_num_subsequences)
-      last_subsequence = total_num_subsequences;
-
-    auto sync = [&](std::uint32_t i) {
-      if(subsequences_processed >= 4) {
-        uint4 sync_point = sync_points[current_subsequence + i];
-
-        if(sync_point.x == last_word_unit
-            && sync_point.y == last_word_bit
-            && sync_point.w == last_state) {
-          synchronised_flag = true;
+    size_t num_sequences, size_t threads_per_block,
+    std::uint32_t subsequence_size, std::uint32_t total_num_subsequences,
+    std::uint32_t table_size, UNIT_TYPE* in_ptr,
+    const uint* __restrict__ table, uint4* sync_points,
+    const std::uint32_t bits_in_unit, const std::uint32_t number_of_states,
+    const STATE_TYPE initial_state, const std::uint32_t initial_bit) {
+  const UNIT_TYPE mask=UNIT_TYPE(0)-1;
+  const std::uint32_t shift=bits_in_unit-table_size;
+  for(size_t team=0;team<num_sequences;++team) {
+    std::vector<ANSLane> lanes(threads_per_block);
+    const size_t end=std::min((team+1)*threads_per_block*4,
+                             size_t(total_num_subsequences));
+    for(size_t lane=0;lane<threads_per_block;++lane) {
+      ANSLane &c=lanes[lane];
+      const size_t gid=team*threads_per_block+lane;
+      c.current=gid*4; c.in_pos=gid*subsequence_size*4;
+      c.state=initial_state;
+      c.last_at=gid==0?bits_in_unit-initial_bit:0;
+      if(c.current<total_num_subsequences) {
+        c.window=in_ptr[c.in_pos]; c.next=in_ptr[c.in_pos+1];
+      }
+    }
+    // The source barrier follows each group of four subsequences. Read old
+    // sync points for all lanes, then commit every lane's four staged writes.
+    for(size_t round=0;round<threads_per_block;++round) {
+      for(size_t lane=0;lane<threads_per_block;++lane) {
+        ANSLane &c=lanes[lane]; c.writes=0;
+        for(unsigned j=0;j<4 && !c.synced && c.current+j<end;++j) {
+          decode_subsequence(subsequence_size,c.current+j,c.processed+j,
+            mask,shift,c.last_at,c.in_pos,in_ptr,c.window,c.next,c.state,
+            c.last_unit,c.last_bit,c.symbols,c.out,nullptr,c.next_out,table,
+            bits_in_unit,number_of_states,c.last_at,c.last_state,false,false);
+          if(c.processed>=4) {
+            const uint4 prior=sync_points[c.current+j];
+            if(prior.x==c.last_unit && prior.y==c.last_bit &&
+               prior.w==c.last_state) c.synced=true;
+          }
+          c.pending[j]={c.last_unit,c.last_bit,c.symbols,c.last_state};
+          ++c.writes;
         }
       }
-    };
-
-    uint4 s0, s1, s2, s3;
-    bool wrt0 = false;
-    bool wrt1 = false;
-    bool wrt2 = false;
-    bool wrt3 = false;
-
-    while(subsequences_processed < threads_per_block * 4) {
-
-      if(!synchronised_flag
-          && current_subsequence < last_subsequence) {
-
-        decode_subsequence(subsequence_size, current_subsequence,
-            subsequences_processed,
-            mask, shift, last_at, in_pos, in_ptr,
-            window, next,
-            state, last_word_unit, last_word_bit, num_symbols,
-            out_pos, out_ptr, next_out_pos, table, bits_in_unit,
-            number_of_states, last_at, last_state, false, false);
-
-        sync(0);
-        s0 = {last_word_unit, last_word_bit, num_symbols, last_state};
-        wrt0 = true;
+      for(size_t lane=0;lane<threads_per_block;++lane) {
+        ANSLane &c=lanes[lane];
+        for(unsigned j=0;j<c.writes;++j) sync_points[c.current+j]=c.pending[j];
+        c.current+=4; c.processed+=4;
       }
-
-      if(!synchronised_flag
-          && current_subsequence < last_subsequence) {
-
-        decode_subsequence(subsequence_size, current_subsequence + 1,
-            subsequences_processed + 1,
-            mask, shift, last_at, in_pos, in_ptr,
-            window, next,
-            state, last_word_unit, last_word_bit, num_symbols,
-            out_pos, out_ptr, next_out_pos, table, bits_in_unit,
-            number_of_states, last_at, last_state, false, false);
-
-        sync(1);
-        s1 = {last_word_unit, last_word_bit, num_symbols, last_state};
-        wrt1 = true;
-      }
-
-      if(!synchronised_flag
-          && current_subsequence < last_subsequence) {
-
-        decode_subsequence(subsequence_size, current_subsequence + 2,
-            subsequences_processed + 2,
-            mask, shift, last_at, in_pos, in_ptr,
-            window, next,
-            state, last_word_unit, last_word_bit, num_symbols,
-            out_pos, out_ptr, next_out_pos, table, bits_in_unit,
-            number_of_states, last_at, last_state, false, false);
-
-        sync(2);
-        s2 = {last_word_unit, last_word_bit, num_symbols, last_state};
-        wrt2 = true;
-      }
-
-      if(!synchronised_flag
-          && current_subsequence < last_subsequence) {
-
-        decode_subsequence(subsequence_size, current_subsequence + 3,
-            subsequences_processed + 3,
-            mask, shift, last_at, in_pos, in_ptr,
-            window, next,
-            state, last_word_unit, last_word_bit, num_symbols,
-            out_pos, out_ptr, next_out_pos, table, bits_in_unit,
-            number_of_states, last_at, last_state, false, false);
-
-        sync(3);
-        s3 = {last_word_unit, last_word_bit, num_symbols, last_state};
-        wrt3 = true;
-      }
-
-      if(wrt0) {
-        sync_points[current_subsequence] = s0;
-        wrt0 = false;
-      }
-
-      if(wrt1) {
-        sync_points[current_subsequence + 1] = s1;
-        wrt1 = false;
-      }
-
-      if(wrt2) {
-        sync_points[current_subsequence + 2] = s2;
-        wrt2 = false;
-      }
-
-      if(wrt3) {
-        sync_points[current_subsequence + 3] = s3;
-        wrt3 = false;
-      }
-
-      current_subsequence += 4;
-      subsequences_processed += 4;
-
     }
-  }
-  }
   }
 }
 
 void phase2_synchronise_blocks(
-    size_t threads_per_block,
-    std::uint32_t subsequence_size,
-    std::uint32_t total_num_subsequences,
-    std::uint32_t table_size,
-    std::uint32_t num_blocks,
-    UNIT_TYPE* in_ptr,
-    const uint* __restrict__ table,
-    uint4* sync_points,
-    SYMBOL_TYPE* block_synchronised,
-    const std::uint32_t bits_in_unit,
-    const std::uint32_t number_of_states,
-    const STATE_TYPE initial_state) {
-
-  const std::uint32_t num_of_seams = num_blocks - 1;
-
-  {
-  {
-  std::uint32_t gid = omp_get_team_num();
-  if (gid < num_of_seams) {
-
-    // mask
-    const UNIT_TYPE mask = (UNIT_TYPE) (0) - 1;
-
-    // shift
-    const std::uint32_t shift = bits_in_unit - table_size;
-
-    std::uint32_t out_pos = 0;
-    std::uint32_t next_out_pos = 0;
-    std::uint8_t* out_ptr = 0;
-
-    // jump to first sequence of the block
-    std::uint32_t current_subsequence = (gid + 1) * threads_per_block;
-
-    // search for synchronised sequences at the end of previous block
-    uint4 sync_point = sync_points[current_subsequence - 1];
-
-    // current unit
-    std::uint32_t in_pos = (current_subsequence - 1) * subsequence_size;
-
-    // start bit of last codeword in this subsequence
-    std::uint32_t last_word_unit = in_pos + sync_point.x;
-    std::uint32_t last_word_bit = sync_point.y;
-
-    // state
-    STATE_TYPE state = sync_point.w;
-
-    // last state in this subsequence
-    STATE_TYPE last_state;
-
-    // number of symbols found in this subsequence
-    std::uint32_t num_symbols = 0;
-
-    std::uint32_t last_at = sync_point.y;
-
-    in_pos += sync_point.x;
-
-    // sliding window
-    UNIT_TYPE window = in_ptr[in_pos];
-    UNIT_TYPE next = in_ptr[in_pos + 1];
-
-    std::uint32_t subsequences_processed = 0;
-    bool synchronised_flag = false;
-
-    while(subsequences_processed < threads_per_block) {
-
-      if(!synchronised_flag) {
-        decode_subsequence(subsequence_size, current_subsequence,
-            subsequences_processed,
-            mask, shift, last_at, in_pos, in_ptr, 
-            window, next, state,
-            last_word_unit, last_word_bit, num_symbols,
-            out_pos, out_ptr, next_out_pos, table, bits_in_unit,
-            number_of_states, last_at, last_state, true, false);
-
-        sync_point = sync_points[current_subsequence];
-
-        // if sync point detected
-        if(sync_point.x == last_word_unit
-            && sync_point.y == last_word_bit
-            && sync_point.w == last_state) {
-          sync_point.z = num_symbols;
-
-          block_synchronised[gid + 1] = 1;
-          synchronised_flag = true;
+    size_t threads_per_block, std::uint32_t subsequence_size,
+    std::uint32_t total_num_subsequences, std::uint32_t table_size,
+    std::uint32_t num_blocks, UNIT_TYPE* in_ptr,
+    const uint* __restrict__ table, uint4* sync_points,
+    SYMBOL_TYPE* block_synchronised, const std::uint32_t bits_in_unit,
+    const std::uint32_t number_of_states, const STATE_TYPE initial_state) {
+  (void)initial_state;
+  const UNIT_TYPE mask=UNIT_TYPE(0)-1;
+  const std::uint32_t shift=bits_in_unit-table_size;
+  for(std::uint32_t seam=0;seam+1<num_blocks;++seam) {
+    ANSLane base;
+    base.current=(seam+1)*threads_per_block;
+    const uint4 prior=sync_points[base.current-1];
+    base.in_pos=(base.current-1)*subsequence_size+prior.x;
+    base.last_unit=base.in_pos; base.last_bit=prior.y;
+    base.state=prior.w; base.last_at=prior.y;
+    base.window=in_ptr[base.in_pos]; base.next=in_ptr[base.in_pos+1];
+    // Original phase2 uses team id, not lane id: all lanes redundantly decode
+    // the SAME seam. Execute every lane but stage its identical write, avoiding
+    // the original identical-write data race. Ascending seams is a serial
+    // ordering of independent blocks; the original convergence loop remains.
+    for(size_t round=0;round<threads_per_block;++round) {
+      if(!base.synced && base.current<total_num_subsequences) {
+        const uint4 old_point=sync_points[base.current];
+        ANSLane result;
+        uint4 point={};
+        for(size_t lane=0;lane<threads_per_block;++lane) {
+          ANSLane c=base;
+          decode_subsequence(subsequence_size,c.current,c.processed,mask,
+            shift,c.last_at,c.in_pos,in_ptr,c.window,c.next,c.state,
+            c.last_unit,c.last_bit,c.symbols,c.out,nullptr,c.next_out,table,
+            bits_in_unit,number_of_states,c.last_at,c.last_state,true,false);
+          c.synced=old_point.x==c.last_unit && old_point.y==c.last_bit &&
+                   old_point.w==c.last_state;
+          point={c.last_unit,c.last_bit,c.symbols,c.last_state};
+          result=c;
         }
-
-        // correct erroneous position data
-        else {
-          sync_point.x = last_word_unit;
-          sync_point.y = last_word_bit;
-          sync_point.z = num_symbols;
-          sync_point.w = last_state;
-
-          block_synchronised[gid + 1] = 0;
-        }
-
-        sync_points[current_subsequence] = sync_point;
+        sync_points[base.current]=point;
+        block_synchronised[seam+1]=result.synced?1:0;
+        base=result;
       }
-
-      ++current_subsequence;
-      ++subsequences_processed;
-
+      ++base.current; ++base.processed;
     }
-  }
-  }
+    // A short final block may reach its end before an equality point exists.
+    if(base.current>=total_num_subsequences) block_synchronised[seam+1]=1;
   }
 }
 
@@ -545,7 +377,8 @@ void phase4_decode_write_output(
     std::uint32_t in_pos = current_subsequence * subsequence_size;
 
     uint4 sync_point = sync_points[current_subsequence];
-    uint4 next_sync_point = sync_points[current_subsequence + 1];
+    uint4 next_sync_point = gid + 1 < total_num_subsequences ?
+      sync_points[current_subsequence + 1] : uint4{};
 
     std::uint32_t out_pos = sync_point.z;
     std::uint32_t next_out_pos = gid == total_num_subsequences - 1 ?
@@ -579,6 +412,21 @@ void phase4_decode_write_output(
         last_word_unit, last_word_bit, num_symbols, out_pos, out_ptr,
         next_out_pos, table, bits_in_unit, number_of_states,
         last_at, last_state, true, true);
+
+    // A leading source symbol can have a zero-bit code. At an exact final
+    // subsequence boundary the source's at<32 loop stops before those last
+    // zero-bit transitions. The original uncompressed length disambiguates
+    // them: finish ONLY genuine zero-bit table edges, never invent input bits.
+    if(gid+1==total_num_subsequences) {
+      while(out_pos<next_out_pos) {
+        const std::uint32_t hit=table[state-number_of_states];
+        const STATE_TYPE base=hit&0xFFFFu;
+        if((hit>>24)!=0 || base<number_of_states)
+          throw std::runtime_error("ANS payload ended before its output length");
+        out_ptr[out_pos++]=(hit>>16)&0xFFu;
+        state=base;
+      }
+    }
   }
 }
 
@@ -599,6 +447,20 @@ void cuhd::CUHDGPUDecoder::decode(
     size_t threads_per_block) 
 {
 
+  if(!d_input_buffer || !d_output_buffer || !d_table || !d_sync_info ||
+     !d_output_sizes || !d_sequence_synced || !input_size || !output_size ||
+     preferred_subsequence_size==0 || preferred_subsequence_size%4 ||
+     threads_per_block==0 || threads_per_block>1024 ||
+     initial_bit>32 || number_of_states<2 || number_of_states>32768 ||
+     initial_state<number_of_states || initial_state>=2*number_of_states ||
+     max_codeword_length==0 || max_codeword_length>31 ||
+     input_size>UINT32_MAX/2 || output_size>UINT32_MAX)
+    throw std::invalid_argument("Invalid ANS decode configuration");
+  // Source lookahead crosses the last partial four-word subsequence. Keep the
+  // exact compressed words and provide explicit zero extension, not UB reads.
+  std::vector<UNIT_TYPE> padded(input_size+preferred_subsequence_size+2,0);
+  std::copy(d_input_buffer,d_input_buffer+input_size,padded.begin());
+  d_input_buffer=padded.data();
   size_t num_subseq = SDIV(input_size, preferred_subsequence_size);
   size_t num_sequences = SDIV(num_subseq, threads_per_block);
   //printf("#subseq=%lu #seq=%lu\n", num_subseq, num_sequences);
@@ -642,7 +504,7 @@ void cuhd::CUHDGPUDecoder::decode(
 
     bool zero_found = false;
 
-    for(size_t i = 1; i < num_sequences-1; ++i) {
+    for(size_t i = 1; i < num_sequences; ++i) {
       if(d_sequence_synced[i] == 0) {
         zero_found = true;
         break;

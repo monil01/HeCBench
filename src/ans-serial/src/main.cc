@@ -14,6 +14,10 @@
 #include <algorithm>
 #include <iostream>
 #include <iomanip>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <stdexcept>
 
 #include "multians.h"
 
@@ -73,16 +77,19 @@ void run(long int input_size) {
 
     // allocate device buffer for compressed input
     size_t compressed_size = input_buffer->get_compressed_size();
-    size_t input_buffer_size = (compressed_size + 4);
     UNIT_TYPE *d_input_buffer = input_buffer->get_compressed_data(); 
 
     // allocate device buffer for coding table
-    size_t decoder_table_size = decoder_table->get_size();
-    std::uint32_t *d_decoder_table = reinterpret_cast<std::uint32_t*>(decoder_table->get()) ;
+    std::vector<std::uint32_t> packed_table(decoder_table->get_size());
+    for(size_t j=0;j<packed_table.size();++j) {
+      const CUHDCodetableItem &item=decoder_table->get()[j];
+      packed_table[j]=std::uint32_t(item.next_state) |
+        (std::uint32_t(item.symbol)<<16) | (std::uint32_t(item.min_num_bits)<<24);
+    }
+    std::uint32_t *d_decoder_table = packed_table.data();
 
     // allocate device buffer for decompressed output
     // copy decompressed output from the GPU to the host system
-    size_t output_buffer_size = output_buffer->get_uncompressed_size();
     SYMBOL_TYPE *d_output_buffer = output_buffer->get_decompressed_data().get();
 
     size_t num_subseq = SDIV(compressed_size, SUBSEQUENCE_SIZE);
@@ -90,13 +97,16 @@ void run(long int input_size) {
 
     // allocate device buffer for subsequence synchronization
     // Note the original type is cuhd::CUHDSubsequenceSyncPoint (uint4 is equivalent)
-    uint4 *d_sync_info = (uint4*) calloc (num_subseq, sizeof(uint4));
+    std::vector<uint4> sync_storage(num_subseq);
+    uint4 *d_sync_info = sync_storage.data();
 
     // allocate device buffer for size of output for each subsequence
-    std::uint32_t *d_output_sizes = (std::uint32_t*) malloc (num_subseq * sizeof(std::uint32_t));
+    std::vector<std::uint32_t> size_storage(num_subseq);
+    std::uint32_t *d_output_sizes = size_storage.data();
 
     // allocate device buffer for indicating inter-sequence synchronisation
-    std::uint8_t *d_sequence_synced = (std::uint8_t*) calloc (num_blocks, sizeof(std::uint8_t));
+    std::vector<std::uint8_t> seam_storage(num_blocks);
+    std::uint8_t *d_sequence_synced = seam_storage.data();
 
 {
     // decode the compressed data on a GPU
@@ -119,18 +129,17 @@ void run(long int input_size) {
     output_buffer->reverse();
 
     // check for errors in decompressed data
-    if(cuhd::CUHDUtil::equals(random_data->data(),
-          output_buffer->get_decompressed_data().get(), input_size));
-    else std::cout << "********* MISMATCH ************" << std::endl;
+    if(!cuhd::CUHDUtil::equals(random_data->data(),
+          output_buffer->get_decompressed_data().get(), input_size)) {
+      std::cout << "********* MISMATCH ************" << std::endl;
+      throw std::runtime_error("ANS decoded bytes do not match input");
+    }
 
     // print compressed size (bytes)
     std::cout << std::left << std::setw(10)
       << input_buffer->get_compressed_size() * sizeof(UNIT_TYPE)
       << std::setfill(' ') << std::endl;
 
-    free(d_sync_info);
-    free(d_output_sizes);
-    free(d_sequence_synced);
   }
 
   auto end = std::chrono::steady_clock::now();
@@ -147,10 +156,15 @@ int main(int argc, char **argv) {
     std::cout << "USAGE: " << bin << "<size of input in megabytes> " << std::endl;
   };
 
-  if(argc < 2) {print_help(); return 1;}
+  if(argc != 2) {print_help(); return 1;}
 
   // input size in MB
-  const long int size = atoi(argv[1]) * 1024 * 1024;
+  errno=0;
+  char *end=nullptr;
+  const unsigned long megabytes=std::strtoul(argv[1],&end,10);
+  if(errno || argv[1][0]<'0' || argv[1][0]>'9' || !end || *end ||
+     !megabytes || megabytes>INT_MAX/(1024*1024)) { print_help(); return 1; }
+  const long int size = static_cast<long int>(megabytes)*1024*1024;
 
   if(size < 1) {
     print_help();
@@ -161,7 +175,8 @@ int main(int argc, char **argv) {
   assert(SUBSEQUENCE_SIZE % 4 == 0);
 
   // run the test
-  run(size);
+  try { run(size); }
+  catch(const std::exception &e) { std::cerr << "ANS error: " << e.what() << '\n'; return 1; }
 
   return 0;
 }

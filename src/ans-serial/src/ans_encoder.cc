@@ -9,6 +9,7 @@
  *****************************************************************************/
 
 #include "ans_encoder.h"
+#include <stdexcept>
 
 void ANSEncoder::encode_memory(UNIT_TYPE* out, size_t size_out,
     SYMBOL_TYPE* in, size_t size_in,
@@ -30,7 +31,7 @@ void ANSEncoder::encode_memory(UNIT_TYPE* out, size_t size_out,
     size_t in_unit = 0;
 
     for(size_t i = 0; i < size_out && in_unit < size_in + 1; ++i) {
-        auto next_state = encoder_table->table[in[in_unit]][state];
+        auto next_state = encoder_table->table[in_unit < size_in ? in[in_unit] : 0][state];
         state = next_state.next_state - num_states;
         auto rem = next_state.code_sequence;
         auto shift = next_state.code_length;
@@ -51,16 +52,22 @@ void ANSEncoder::encode_memory(UNIT_TYPE* out, size_t size_out,
             final_state = next_state.next_state;
         }
         
-        const size_t diff = at + shift - max_bits;
         final_bit = at;
         final_size = i;
+
+        // Define the partial last word rather than underflowing its bit count.
+        if (in_unit == size_in && at + shift < max_bits) {
+            out_ptr[i] = at == 0 ? 0 : window << (max_bits-at);
+            break;
+        }
+        const size_t diff = at + shift - max_bits;
 
         window <<= shift - diff;
         window += (rem >> diff);
         
         out_ptr[i] = window;
         
-        window = rem & ~(~0 << diff);
+        window = rem & ~(~UNIT_TYPE(0) << diff);
         at = diff;
 
         ++in_unit;
@@ -75,6 +82,8 @@ std::shared_ptr<CUHDInputBuffer> ANSEncoder::encode(
     SYMBOL_TYPE* in, size_t size_in,
     std::shared_ptr<ANSEncoderTable> encoder_table) {
     
+    if (!in || !size_in || !encoder_table || !encoder_table->number_of_states)
+        throw std::invalid_argument("Invalid ANS encoder input");
     // maximum compressed size in units
     size_t max_size = ANSTableGenerator::get_max_compressed_size(
         encoder_table, size_in);

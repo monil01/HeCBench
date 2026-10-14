@@ -1,35 +1,30 @@
-#===============================================================================
-# Auto-generated serial Makefile (derived from -omp).
-#===============================================================================
-
-CC        = g++
-OPTIMIZE  = yes
-DEBUG     = no
-LAUNCHER  =
-
-program = main
-source  = 
-obj     = 
-
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall 
-
-ifeq ($(DEBUG),yes)
-  CFLAGS += -g
-endif
+CXX = g++
+OPTIMIZE ?= yes
+DEBUG ?= no
+LAUNCHER ?=
+CXXFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -Iinclude
 ifeq ($(OPTIMIZE),yes)
-  CFLAGS += -O3
+CXXFLAGS += -O3
 endif
-
-LDFLAGS =
-
-$(program): $(obj)
-	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
-
-%.o: %.cpp
-	$(CC) $(CFLAGS) -c $< -o $@
-
+ifeq ($(DEBUG),yes)
+CXXFLAGS += -g
+endif
+SOURCES := $(wildcard src/*.cc)
+OBJECTS := $(patsubst src/%.cc,bin/%.o,$(SOURCES))
+LIB_SOURCES := $(filter-out src/main.cc,$(SOURCES))
+HEADERS := $(wildcard include/*.h)
+bin/main: $(OBJECTS)
+	$(CXX) $(CXXFLAGS) $(OBJECTS) -o $@
+bin/%.o: src/%.cc $(HEADERS) | bin
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+bin:
+	mkdir -p bin
+accuracy: accuracy.cpp $(LIB_SOURCES) $(HEADERS)
+	$(CXX) $(CXXFLAGS) accuracy.cpp $(LIB_SOURCES) -o $@
+check: accuracy
+	./accuracy
+run: bin/main
+	$(LAUNCHER) ./bin/main 10
 clean:
-	rm -rf $(program) $(obj)
-
-run: $(program)
-	$(LAUNCHER) ./$(program) 
+	rm -f $(OBJECTS) bin/main accuracy
+.PHONY: check run clean
