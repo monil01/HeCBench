@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(cmp_serial LANGUAGES C CXX)
+add_executable(main main.cpp reference.cpp su_cdp.cpp su_gather.cpp su_trace.cpp log.cpp parser.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(main PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+endif()
