@@ -12,16 +12,22 @@
 
 int main(int argc, char *argv[]) {
     int n = (argc >= 2) ? atoi(argv[1]) : (1 << 22);
+    if (argc > 2 || n <= 0) return 1;
     float a = 2.0f;
     float *x = (float*)malloc(n * sizeof(float));
     float *y = (float*)malloc(n * sizeof(float));
     float *yref = (float*)malloc(n * sizeof(float));
-    if (!x || !y || !yref) { fprintf(stderr, "alloc fail\n"); return 1; }
+    double *analytic = (double*)malloc(n * sizeof(double));
+    if (!x || !y || !yref || !analytic) {
+        free(x); free(y); free(yref); free(analytic);
+        fprintf(stderr, "alloc fail\n"); return 1;
+    }
 
     for (int i = 0; i < n; i++) {
         x[i] = 1.0f + (float)((i * 2654435761u) & 0xffff) / 65535.0f;
         y[i] = 0.5f + (float)((i * 40503u) & 0xffff) / 65535.0f;
         yref[i] = a * x[i] + y[i];
+        analytic[i] = (double)a * (double)x[i] + (double)y[i];
     }
 
     struct timespec t0, t1;
@@ -35,13 +41,17 @@ int main(int argc, char *argv[]) {
     printf("saxpy n=%d  elapsed=%.6f s  bandwidth=%.1f MB/s\n", n, dt, mbps);
 
     float maxabs = 0.f;
+    int independent_ok = 1;
     for (int i = 0; i < n; i++) {
         float d = fabsf(y[i] - yref[i]);
         if (d > maxabs) maxabs = d;
+        if (!isfinite(y[i]) || fabs((double)y[i]-analytic[i]) >= 1e-5)
+            independent_ok = 0;
     }
     printf("max |err| = %g\n", maxabs);
-    printf("%s\n", (maxabs < 1e-5f) ? "PASS" : "FAIL");
+    int ok = maxabs < 1e-5f && independent_ok;
+    printf("%s\n", ok ? "PASS" : "FAIL");
 
-    free(x); free(y); free(yref);
-    return 0;
+    free(x); free(y); free(yref); free(analytic);
+    return ok ? 0 : 1;
 }
