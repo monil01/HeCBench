@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(gmm_serial LANGUAGES C CXX)
+add_executable(gmm-serial main.cpp)
+target_compile_features(gmm-serial PRIVATE cxx_std_17)
+target_compile_options(gmm-serial PRIVATE -ffp-contract=off)
