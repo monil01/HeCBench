@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.10)
+project(lavaMD_serial LANGUAGES C CXX)
+add_executable(main main.cpp util/num/num.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_definitions(main PRIVATE OUTPUT)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(main PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize -ffp-contract=off)
+endif()
