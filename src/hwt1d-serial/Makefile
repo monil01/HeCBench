@@ -11,7 +11,7 @@ program = main
 source  = main.cpp reference.cpp
 obj     = main.o reference.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -ffp-contract=off
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -36,3 +36,13 @@ clean:
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 8388608 100
+
+$(obj): hwt.h Makefile
+
+accuracy: accuracy.cpp main.cpp math_model.h hwt.h reference.cpp
+	$(CC) $(CFLAGS) accuracy.cpp reference.cpp -o $@
+
+check: accuracy
+	./accuracy
+
+.PHONY: clean run check
