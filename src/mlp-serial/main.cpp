@@ -26,9 +26,10 @@ static void forward(const std::vector<scalar_t>& input,
     std::vector<scalar_t> current(static_cast<std::size_t>(out_features) * batch, 0.0f);
     for (int col = 0; col < batch; ++col) {
       for (int row = 0; row < out_features; ++row) {
-        scalar_t sum = use_bias ? biases[layer][row] : 0.0f;
+        scalar_t sum = 0.0f;
         for (int k = 0; k < previous_features; ++k)
           sum += weights[layer][at(k, row, previous_features)] * previous[at(k, col, previous_features)];
+        if (use_bias) sum += biases[layer][row];
         if (use_relu && sum < 0.0f) sum = 0.0f;
         current[at(row, col, out_features)] = sum;
       }
@@ -37,6 +38,50 @@ static void forward(const std::vector<scalar_t>& input,
     previous_features = out_features;
   }
   output = std::move(previous);
+}
+
+
+// Independent double matrix contractions, k-major updates, with separate
+// bias/ReLU passes. Never calls the production forward routine.
+static std::vector<double> mathematical_forward(
+    const std::vector<float>& input,
+    const std::vector<std::vector<float>>& weights,
+    const std::vector<std::vector<float>>& biases,
+    const std::vector<int>& features, int batch, int input_features,
+    bool use_relu, bool use_bias)
+{
+  std::vector<double> previous(input.begin(),input.end());
+  int count=input_features;
+  for (size_t layer=0; layer<weights.size(); ++layer) {
+    const int outputs=features[layer];
+    std::vector<double> next(size_t(batch)*outputs,0.);
+    for (int k=0;k<count;++k)
+      for (int row=0;row<outputs;++row)
+        for (int col=0;col<batch;++col)
+          next[size_t(col)*outputs+row] +=
+              double(weights[layer][size_t(row)*count+k]) *
+              previous[size_t(col)*count+k];
+    if (use_bias)
+      for (int col=0;col<batch;++col)
+        for (int row=0;row<outputs;++row)
+          next[size_t(col)*outputs+row] += biases[layer][row];
+    if (use_relu)
+      for (double& x:next) if (x<0.) x=0.;
+    previous.swap(next);
+    count=outputs;
+  }
+  return previous;
+}
+static bool verify(const std::vector<float>& actual,
+                   const std::vector<double>& expected) {
+  if (actual.size()!=expected.size()) return false;
+  for (size_t i=0;i<actual.size();++i)
+    if (!std::isfinite(actual[i]) || !std::isfinite(expected[i]) ||
+        std::fabs(double(actual[i])-expected[i])>1e-2) {
+      std::fprintf(stderr,"FAIL independent MLP coordinate%zu: %g vs %.12g\n",
+                   i,double(actual[i]),expected[i]); return false;
+    }
+  return true;
 }
 
 static bool valid_args(int layers, int batch, int input_features, int hidden,
@@ -80,24 +125,19 @@ int main(int argc, char** argv)
   }
 
   std::vector<scalar_t> result;
-  forward(input, weights, biases, features, batch, input_features, use_relu, use_bias, result);
-  const std::vector<scalar_t> expected = result;
-  bool ok = result.size() == static_cast<std::size_t>(batch) * outputs;
-  for (scalar_t value : result) ok = ok && std::isfinite(value);
-  std::printf("%s\n", ok ? "PASS" : "FAIL");
+  for (int warmup=0;warmup<300;++warmup)
+    forward(input,weights,biases,features,batch,input_features,use_relu,use_bias,result);
+  const auto expected=mathematical_forward(input,weights,biases,features,batch,
+                                           input_features,use_relu,use_bias);
+  bool ok=verify(result,expected);
+  std::printf("%s\n",ok ? "PASS" : "FAIL");
 
   const auto start = std::chrono::steady_clock::now();
   for (int r = 0; r < repeat; ++r)
     forward(input, weights, biases, features, batch, input_features, use_relu, use_bias, result);
   const auto end = std::chrono::steady_clock::now();
   double elapsed_us = std::chrono::duration<double, std::micro>(end - start).count();
-  double max_error = 0.0;
-  for (std::size_t i = 0; i < result.size(); ++i)
-    max_error = std::max(max_error, static_cast<double>(std::fabs(result[i] - expected[i])));
-  if (max_error > 1e-5) {
-    std::printf("FAIL max_error=%g\n", max_error);
-    return 1;
-  }
+  ok = verify(result,expected) && ok;
   std::printf("Average execution time of MLP: %.3f (us)\n", elapsed_us / repeat);
   return ok ? 0 : 1;
 }

@@ -10,10 +10,16 @@ $(program): main.cpp
 	$(CXX) $(CXXFLAGS) $< -o $@
 
 run: $(program)
-	./$(program) 3 16 32 24 7 0 0 3
-	./$(program) 3 16 32 24 7 0 1 3
-	./$(program) 3 16 32 24 7 1 0 3
-	./$(program) 3 16 32 24 7 1 1 3
+	./$(program) 3 128 784 512 10 0 0 100
+	./$(program) 3 128 784 512 10 0 1 100
+	./$(program) 3 128 784 512 10 1 0 100
+	./$(program) 3 128 784 512 10 1 1 100
 
 clean:
 	rm -f $(program)
+
+accuracy: accuracy.cpp main.cpp
+	$(CXX) $(CXXFLAGS) accuracy.cpp -o $@
+
+check: accuracy
+	./accuracy
