@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+project(reaction_serial LANGUAGES CXX)
+# kernels.cpp remains an include fragment, never an independently linked TU.
+add_executable(reaction-serial main.cpp)
+add_executable(reaction-accuracy accuracy.cpp)
+add_executable(reaction-fullcheck fullcheck.cpp)
+foreach(target reaction-serial reaction-accuracy reaction-fullcheck)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off -fno-tree-vectorize -fno-tree-slp-vectorize)
+endforeach()
