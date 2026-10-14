@@ -1,0 +1,47 @@
+Complete single-thread Hybridsort, derived from original OMP/CUDA algorithm.
+No stdsort/generic radix replacement, authored SIMD, new templates, threads,
+offload, cached result or skipped stages. float4 is four scalar FP32 fields.
+
+    make
+    make run
+
+Original standard ./main r always generates50000000 FP32 rand()/RAND_MAX values;
+original no-srand host-libc RNG retained. No repeat or small-random-size option
+exists. Full pipeline:64 default histogram teams x96 lanes/three warp planes,
+source CPU FP32 pivots,1024bucket binary splitting and per-team rank, per-bucket
+grid prefix, float4 alignment/scatter, original4value compare-exchange network,
+all doubling vector merge passes and padding compaction. Source mask/wrap of
+maximum histogram endpoint to bin0 is intentionally preserved.
+
+Original CPU qsort verification and exact float comparison/timing labels remain,
+separate from hybrid production. Source text files hybridinput.txt and optional
+hybridoutput.txt retain original %f/trailing-space format; original standard
+writes50000000 records each. OUTPUT now writes the actual compacted result.
+HYBRIDSORT_INPUT and HYBRIDSORT_RESULTS optionally export raw arrays OUTSIDE
+algorithm timing, only for validation. Make/CMake enable OUTPUT as existing serial
+default; Make DEBUG=yes, no-OUTPUT and supported WG tuning variants are tested.
+
+File input is the original alternate CLI: ./main path/to/floats.txt. It supports
+finite signed/constant/duplicate/signed-zero inputs and correct record counts.
+Malformed/empty/nonfinite/unsafe shapes fail explicitly. Padding holes, previously
+uninitialized, are defined as negative-infinity dummies and removed using original
+null counts; data precision is not widened. Signed-zero ties use complementary
+network exchanges so raw multisets are preserved. All default source FP32 pivot
+operations remain exact, with safe undefined-tail fallback only where needed.
+
+Limits: source int32 storage/index/grid bounds, finite FP32 range (max-min must
+not overflow); extreme skew may exceed source int32 rectangular launch grid or
+FP32 pivot-count limits and is rejected, not recomputed in higher precision.
+Source histogram has three warp planes (HISTO_WG_SIZE_0 in1..96); bucket has one
+warp plane (BUCKET_WG_SIZE_1 in1..32). Larger settings compile-reject rather than
+access outside source shared memory. Merge workgroup settings must be positive.
+Bucket-prefix WG is scheduling-only after serial translation, no data changes.
+Unused original getBucketTime declaration is retained, not a native driver path.
+
+accuracy.cpp validates all50m phase arrays using unchanged source pivots/networks/
+merge kernel, independent rank population math and bit-multiset/order oracles.
+It also tests128signed/constant/duplicate distributions and256network cases.
+guard_test.py and variant_test.py exercise file/CLI/OUTPUT/DEBUG/tuning/limits;
+validate_results.py compares all full binary outputs. Fixtures never replace
+the original random standard. Complete evidence/commands/source audit/failures:
+.porting-state/porting_logs/hybridsort-serial/.
