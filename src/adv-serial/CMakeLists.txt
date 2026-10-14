@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(adv_serial LANGUAGES CXX)
+add_executable(adv-serial main.cpp)
+target_compile_features(adv-serial PRIVATE cxx_std_17)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(adv-serial PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize -ffp-contract=off)
+endif()
