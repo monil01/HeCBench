@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(eigenvalue_serial LANGUAGES C CXX)
+add_executable(main reference.cpp main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -ffp-contract=off)
