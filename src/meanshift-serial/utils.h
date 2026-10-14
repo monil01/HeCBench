@@ -9,22 +9,29 @@
 #include <iostream>
 #include <sstream>
 #include <vector>
+#include <cmath>
+#include <cctype>
+#include <stdexcept>
 
 namespace mean_shift::gpu::utils {
 
   template <const size_t N, const size_t D>
     std::array<float, N * D> load_csv(const std::string& path, const char delim) {
-      assert(std::filesystem::exists(path));
       std::ifstream file(path);
+      if (!file) throw std::runtime_error("Cannot open CSV: " + path);
       std::string line;
       std::array<float, N * D> data_matrix;
       for (size_t i = 0; i < N; ++i) {
-        std::getline(file, line);
+        if (!std::getline(file, line)) throw std::runtime_error("Truncated CSV: " + path);
         std::stringstream line_stream(line);
         std::string cell;
         for (size_t j = 0; j < D; ++j) {
-          std::getline(line_stream, cell, delim);
-          data_matrix[i * D + j] = std::stof(cell);
+          if (!std::getline(line_stream, cell, delim)) throw std::runtime_error("Missing CSV field");
+          size_t consumed = 0;
+          float value = std::stof(cell, &consumed);
+          while (consumed < cell.size() && std::isspace(static_cast<unsigned char>(cell[consumed]))) ++consumed;
+          if (consumed != cell.size() || !std::isfinite(value)) throw std::runtime_error("Invalid CSV field");
+          data_matrix[i * D + j] = value;
         }
       }
       file.close();

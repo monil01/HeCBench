@@ -1,1 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(meanshift_serial LANGUAGES CXX)
 add_executable(meanshift-serial main.cpp)
+target_compile_features(meanshift-serial PRIVATE cxx_std_17)
+target_compile_options(meanshift-serial PRIVATE -ffp-contract=off)
+add_executable(meanshift-accuracy accuracy.cpp)
+target_compile_features(meanshift-accuracy PRIVATE cxx_std_17)
+target_compile_options(meanshift-accuracy PRIVATE -ffp-contract=off)

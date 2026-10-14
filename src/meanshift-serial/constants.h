@@ -10,10 +10,10 @@ namespace mean_shift::gpu {
     constexpr float SIGMA = 4;
     constexpr float DBL_SIGMA_SQ = (2 * SIGMA * SIGMA);
     constexpr float MIN_DISTANCE = 60;
-    constexpr size_t NUM_ITER = 20;
+    constexpr size_t NUM_ITER = 1000;
     constexpr float DIST_TO_REAL = 10;
     // Dataset
-    constexpr int N = 300;
+    constexpr int N = 10000;
     constexpr int D = 3;
     constexpr int M = 3;
     // Device
