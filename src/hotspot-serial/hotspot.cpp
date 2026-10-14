@@ -124,11 +124,12 @@ int main(int argc, char **argv) {
   memcpy(result, curr, size * sizeof(float));
   end = std::chrono::steady_clock::now();
   double dt = std::chrono::duration<double>(end - start).count();
-  printf("Device offloading time: %.3f (s)\n", dt);
+  printf("Host processing time: %.3f (s)\n", dt);
 
   bool ok = true;
   for (int i = 0; i < size; i++) {
-    if (fabsf(result_ref[i] - result[i]) > 1e-3f) { ok = false; break; }
+    if (!std::isfinite(result_ref[i]) || !std::isfinite(result[i]) ||
+        fabsf(result_ref[i] - result[i]) > 1e-3f) { ok = false; break; }
   }
   printf("%s\n", ok ? "PASS" : "FAIL");
 
@@ -137,5 +138,5 @@ int main(int argc, char **argv) {
   free(curr); free(next);
   free(MatrixTemp_ref[0]); free(MatrixTemp_ref[1]);
   free(FilesavingTemp); free(FilesavingPower); free(result);
-  return 0;
+  return ok ? 0 : 1;
 }

@@ -33,3 +33,12 @@ clean:
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 512 2 200 ../data/hotspot/temp_512 ../data/hotspot/power_512 output_512.out
+
+accuracy: accuracy.cpp hotspot.cpp hotspot.h reference.h
+	$(CC) $(CFLAGS) accuracy.cpp -o $@
+
+check: accuracy
+	./accuracy
+
+check-full: accuracy
+	./accuracy full
