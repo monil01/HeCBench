@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(aes_serial LANGUAGES CXX)
+add_executable(aes-serial main.cpp)
+target_compile_features(aes-serial PRIVATE cxx_std_17)
+target_include_directories(aes-serial PRIVATE ../include)
+target_compile_options(aes-serial PRIVATE -ffp-contract=off)

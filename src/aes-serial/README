@@ -1,0 +1,29 @@
+Plain C++17 serial port of the original AES-128 image benchmark.
+
+Build: make (g++), or use the local CMakeLists.txt.
+Run: ./main <iterations> <0 or 1> <bitmap-path>
+0 encrypts the source's float grayscale bytes; 1 decrypts the loaded first
+channel bytes. make run retains 100 0 ../urng-sycl/URNG_Input.bmp.
+The CUDA run also tests 100 1 with that same original image.
+
+All ten rounds, inverse rounds, 176-byte expanded key, transposed round keys,
+and separate original CPU self-check are retained. Key generation uses the
+original srand(123)/rand() formula. Each consecutive 16-byte input group is
+stored as four rows; interoperability with standard column-major AES-ECB byte
+strings requires transposing each input/output block. No padding or chaining.
+The timing covers all repeated encrypt/decrypt calls only, excluding image
+loading/conversion, key setup and verification. Pass/Fail labels and the
+original zero return on a numerical Fail are retained.
+
+The shared CPU SDKBitMap loader is reused. Supported source format: uncompressed
+8-bit BMP with full 256-entry palette, or 24-bit BMP; 40-byte DIB, positive
+dimensions divisible by four, complete pixel payload. File-row order is kept.
+The source's 8-bit palette x/y/z assignment remains B/G/R; 24-bit is R/G/B.
+Invalid iterations, mode, incomplete AES blocks or malformed BMPs exit 1
+before undefined arithmetic, allocation, or partial-output comparisons.
+
+The authentic tracked image is 128x128, SHA256
+293259b690fbe0026827f29d6f1050c4831b7e85343568211ad708daef8013a6.
+Independent NIST known-answer and OpenSSL full-image comparisons are recorded
+in the matching .porting-state/porting_logs/aes-serial checkpoint; no GPU
+execution comparison is claimed. No crypto library is needed by the benchmark.
