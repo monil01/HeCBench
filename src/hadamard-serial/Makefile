@@ -1,17 +1,20 @@
-CXX ?= c++
+CXX ?= g++
 CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra -pedantic
+program = main
 
-PROGRAM := hadamard
+$(program): main.cpp half.h
+	$(CXX) $(CXXFLAGS) main.cpp -o $@
 
-.PHONY: all clean run
+run: $(program)
+	./$(program) 1024 100
+	./$(program) 32768 100
 
-all: $(PROGRAM)
+accuracy: accuracy.cpp main.cpp half.h
+	$(CXX) $(CXXFLAGS) accuracy.cpp -o $@
 
-$(PROGRAM): main.cpp
-	$(CXX) $(CXXFLAGS) $< -o $@
-
-run: $(PROGRAM)
-	./$(PROGRAM) 1024 100
+check: accuracy
+	./accuracy
 
 clean:
-	rm -f $(PROGRAM)
+	rm -f $(program) accuracy
+.PHONY: run check clean
