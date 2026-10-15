@@ -11,7 +11,7 @@ program = main
 source  = heap.cpp main.cpp utils.cpp
 obj     = heap.o main.o utils.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp utils.h heap.h findex.h kernel_metropolis.h kernel_prng.h kernel_reduction.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c

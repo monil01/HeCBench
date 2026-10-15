@@ -7,12 +7,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "heap.h"
+static node *resize_nodes(node *old,size_t count){
+    node *p=(node*)realloc(old,count*sizeof(node));
+    if(!p&&count){fprintf(stderr,"heap allocation failed\n");exit(1);}
+    return p;
+}
 /*
     Function to initialize the min heap with size = 0
 */
 minHeap initMinHeap(int size) {
     minHeap hp ;
     hp.size = 0 ;
+    hp.elem = NULL;
     return hp ;
 }
 
@@ -84,9 +90,9 @@ void buildMinHeap(minHeap *hp, int *arr, int size) {
 */
 void insertNode(minHeap *hp, float data, findex_t frag) {
     if(hp->size) {
-        hp->elem = (node*)realloc(hp->elem, (hp->size + 1) * sizeof(node)) ;
+        hp->elem = resize_nodes(hp->elem,hp->size+1);
     } else {
-        hp->elem = (node*)malloc(sizeof(node)) ;
+        hp->elem = resize_nodes(NULL,1);
     }
 
     node nd ;
@@ -129,7 +135,7 @@ node popRoot(minHeap *hp) {
         //printf("Popping node:"); printNode(hp->elem[0]);
         mynode = hp->elem[0];
         hp->elem[0] = hp->elem[--(hp->size)] ;
-        hp->elem = (node*)realloc(hp->elem, hp->size * sizeof(node)) ;
+        hp->elem = resize_nodes(hp->elem,hp->size);
         heapify(hp, 0) ;
     } else {
         //printf("\nMin Heap is empty!\n") ;

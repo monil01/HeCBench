@@ -27,6 +27,24 @@
 #include "kernel_prng.h"
 #include "kernel_metropolis.h"
 #include "kernel_reduction.h"
+#include <cerrno>
+#include <climits>
+#include <cfloat>
+
+static int integer_arg(const char *text) {
+  char *end; errno=0; long value=strtol(text,&end,10);
+  if(errno||end==text||*end||value<0||value>INT_MAX){
+    fprintf(stderr,"invalid nonnegative integer: %s\n",text);exit(1);
+  }
+  return (int)value;
+}
+static float real_arg(const char *text) {
+  char *end; errno=0; double value=strtod(text,&end);
+  if(errno||end==text||*end||!isfinite(value)||fabs(value)>FLT_MAX){
+    fprintf(stderr,"invalid finite float: %s\n",text);exit(1);
+  }
+  return (float)value;
+}
 
 int main(int argc, char **argv){
 
@@ -41,36 +59,57 @@ int main(int argc, char **argv){
   float dT      = 0.1f; 
   float h       = 0.1f;
 
-  for (int i=0; i<argc; i++) {
+  for (int i=1; i<argc; i++) {
+    int needed=strcmp(argv[i],"-l")==0||strcmp(argv[i],"-t")==0?2:
+               strcmp(argv[i],"-a")==0?4:
+               strcmp(argv[i],"-h")==0||strcmp(argv[i],"-z")==0?1:-1;
+    if(needed<0||i+needed>=argc){fprintf(stderr,"unknown or incomplete option: %s\n",argv[i]);return 1;}
     /* lattice size and number of replicas */
     if(strcmp(argv[i],"-l") == 0){
-      L = atoi(argv[i+1]);  
+      L = integer_arg(argv[i+1]);
       if ( (L % 32) != 0 ) {
         fprintf(stderr, "lattice dimensional size must be multiples of 32");
         exit(1);
       }
-      R = atoi(argv[i+2]);
+      R = integer_arg(argv[i+2]);
     }
     /* get TR and dT */
     else if(strcmp(argv[i],"-t") == 0){
-      TR = atof(argv[i+1]);
-      dT = atof(argv[i+2]);
+      TR = real_arg(argv[i+1]);
+      dT = real_arg(argv[i+2]);
     }
     /* the magnetic field constant */
     else if(strcmp(argv[i],"-h") == 0){
-      h = atof(argv[i+1]);
+      h = real_arg(argv[i+1]);
     }
     /* adaptative dt parameters (number of trials, insertions, tempering, simulation  */
     else if(strcmp(argv[i], "-a") == 0){
-      atrials = atoi(argv[i+1]);
-      ains = atoi(argv[i+2]);
-      apts = atoi(argv[i+3]);
-      ams = atoi(argv[i+4]);
+      atrials = integer_arg(argv[i+1]);
+      ains = integer_arg(argv[i+2]);
+      apts = integer_arg(argv[i+3]);
+      ams = integer_arg(argv[i+4]);
     }
     /* seed for random number generation */
     else if(strcmp(argv[i],"-z") == 0){
-      seed = atol(argv[i+1]);
+      char *end;errno=0;seed=strtoull(argv[i+1],&end,10);
+      if(errno||end==argv[i+1]||*end||argv[i+1][0]=='-'){
+        fprintf(stderr,"invalid unsigned seed\n");return 1;
+      }
     }
+    i+=needed;
+  }
+
+  int64_t volume=(int64_t)L*L;
+  if(L<32||L%32||volume>INT_MAX/L||R<2||atrials<1||apts<1||ams<1||apts>INT_MAX/100||
+     (int64_t)R+(int64_t)atrials*ains>INT_MAX){
+    fprintf(stderr,"invalid/overflow lattice, replica or iteration dimensions\n");return 1;
+  }
+  volume*=L;
+  int64_t pool=(int64_t)R+(int64_t)atrials*ains;
+  float lowest=TR-(float)(R-1)*dT;
+  if(volume*pool>INT_MAX||TR<=0||TR>FLT_MAX/2||dT<0||lowest<=0||
+     !isfinite(lowest)||!isfinite(-2.0f/lowest)||fabsf(h)>FLT_MAX/(4.0f*volume)){
+    fprintf(stderr,"invalid/overflow temperature, field or pool dimensions\n");return 1;
   }
 
   /* total number of spins per replica */
@@ -121,6 +160,13 @@ int main(int argc, char **argv){
   /* PRNG states volume, one state per thread */
   uint64_t *pcga = (uint64_t*) malloc (sizeof(uint64_t) * N/4 * rpool);
   uint64_t *pcgb = (uint64_t*) malloc (sizeof(uint64_t) * N/4 * rpool);
+  if(!T||!aex||!aavex||!aexE||!arts||!atrs||!aT||!dH||!mdlat||!pcga||!pcgb){
+    fprintf(stderr,"allocation failed\n");
+    free(T);free(aex);free(aavex);free(aexE);free(arts);free(atrs);free(aT);
+    free(dH);free(mdlat);free(pcga);free(pcgb);return 1;
+  }
+
+  int io_error=0;
 
 {
 
@@ -158,6 +204,10 @@ int main(int argc, char **argv){
 
   /* find good temperature distribution */
   FILE *fw = fopen("trials.dat", "w");
+  if(!fw){
+    perror("trials.dat");free(T);free(aex);free(aavex);free(aexE);free(arts);
+    free(atrs);free(aT);free(dH);free(mdlat);free(pcga);free(pcgb);return 1;
+  }
   fprintf(fw, "trial  av  min max\n");
 
   long total_ktime = 0;
@@ -296,10 +346,11 @@ int main(int argc, char **argv){
   printf("Total kernel time (metropolis simulation) %.2f secs\n", total_ktime * 1e-9);
   printf("Total trial time %.2f secs\n", time * 1e-9);
 
-  fclose(fw);
+  io_error=ferror(fw);if(fclose(fw)!=0)io_error=1;
 }
 
   free(T);
+  free(dH);
   free(pcga);
   free(pcgb);
   free(aex);
@@ -310,5 +361,6 @@ int main(int argc, char **argv){
   free(atrs);
   free(aT);
 
-  return 0;
+  if(io_error)fprintf(stderr,"trials.dat write failed\n");
+  return io_error?1:0;
 }

@@ -48,6 +48,7 @@ void newtemp(float *aT, int *ar, int *R, findex_t l){
 void rebuild_temps(float *aT, int R, int ar){
   int count  = 0;
   float *flat = (float*)malloc(sizeof(float)*R);
+  if(!flat){fprintf(stderr,"temperature allocation failed\n");exit(1);}
   /* flatten the temperatures */
   for(int j=0; j<ar; ++j){
     flat[count++] = aT[j];
@@ -82,6 +83,7 @@ void insert_temps(float *aavex, float *aT, int *R, int *ar, int ains){
     newtemp(aT, ar, R, nod.coord);
     //printarrayfrag<float>(s->aT, s->ngpus, s->gpur, "aT");
   }
+  deleteMinHeap(&hp);
 }
 
 /* rebuild atrs and arts indices */

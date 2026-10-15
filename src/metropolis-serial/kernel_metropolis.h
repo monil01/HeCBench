@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 //////////////////////////////////////////////////////////////////////////////////
 //                                                                              //
 //  trueke                                                                      //
@@ -55,11 +54,12 @@ kernel_metropolis(const int N, const int L, int *s, const int *H,
   const int numTeams = gridDim_x * gridDim_y * gridDim_z ;
   const int numThreads = BX * BY / 2 * BZ;
 
-  {
+  for (int team = 0; team < numTeams; ++team) {
     int ss[SVOLUME];
-    {
-      const int team = omp_get_team_num();
-      const int thread = omp_get_thread_num();
+    uint64_t local_state[BVOLUME], local_inc[BVOLUME];
+    int field_white[BVOLUME], field_black[BVOLUME];
+    // Complete every lane's interior/face-halo loads before either color moves.
+    for (int thread = 0; thread < numThreads; ++thread) {
       const int blockIdx_x = team % gridDim_x;
       const int blockIdx_y = team / gridDim_x % gridDim_y;
       const int blockIdx_z = team / gridDim_x / gridDim_y % gridDim_z;
@@ -96,6 +96,8 @@ kernel_metropolis(const int N, const int L, int *s, const int *H,
       // get the h1,h2 values for y1 y2_
       const int h1 = H[C(x, y1, z, L)];
       const int h2 = H[C(x, y2, z, L)];
+      field_white[thread] = h1;
+      field_black[thread] = h2;
       //printf("thread %i   h1=%i   h2=%i\n", tid, h1, h2);
 
       // ------------------------------------------------
@@ -155,42 +157,55 @@ kernel_metropolis(const int N, const int L, int *s, const int *H,
       }
 
       // get random number state
-      uint64_t lstate = state[tid];
-      uint64_t linc = inc[tid];
-      // the white and black y
-      int wy = ((sx + sz) & 1)     + 2*threadIdx_y;
-      int by = ((sx + sz + 1) & 1)  + 2*threadIdx_y;
-      float dh;
-      int c;
-
-      
-      //#pragma unroll
-      for(int i = 0; i < BLOCK_STEPS; ++i){
-
-        /* -------- white update -------- */
-        dh = (float)(ss[sC(sx, wy, sz, sLx, sLy)] * (
+      local_state[thread] = state[tid];
+      local_inc[thread] = inc[tid];
+    }
+    for(int i = 0; i < BLOCK_STEPS; ++i){
+      // All white updates finish before any black update (source barrier).
+      for (int thread = 0; thread < numThreads; ++thread) {
+        const int sx = thread % BX;
+        const int sz = (thread * 2) / (BX * BY) % BZ;
+        const int wy = ((sx + sz) & 1) + 2*(thread / BX % (BY/2));
+        // Keep source h1 assignment, including its odd-(sx+sz) field permutation.
+        float dh = (float)(ss[sC(sx, wy, sz, sLx, sLy)] * (
              (float)(ss[sC(sx-1,wy,sz, sLx, sLy)] + ss[sC(sx+1, wy, sz, sLx, sLy)] + 
                      ss[sC(sx,wy-1,sz, sLx, sLy)] + ss[sC(sx, wy+1, sz, sLx, sLy)] +
-                     ss[sC(sx,wy,sz-1, sLx, sLy)] + ss[sC(sx, wy, sz+1, sLx, sLy)]) + h*h1));
-        c = signbit(dh-EPSILON) | signbit(gpu_rand01(&lstate, &linc) - expf(dh * B));
+                     ss[sC(sx,wy,sz-1, sLx, sLy)] + ss[sC(sx, wy, sz+1, sLx, sLy)]) + h*field_white[thread]));
+        int c = signbit(dh-EPSILON) | signbit(gpu_rand01(&local_state[thread], &local_inc[thread]) - expf(dh * B));
         ss[sC(sx, wy, sz, sLx, sLy)] *= (1 - 2*c);
-
-        /* -------- black update -------- */
-        dh = (float)(ss[sC(sx, by, sz, sLx, sLy)] * (
+      }
+      for (int thread = 0; thread < numThreads; ++thread) {
+        const int sx = thread % BX;
+        const int sz = (thread * 2) / (BX * BY) % BZ;
+        const int by = ((sx + sz + 1) & 1) + 2*(thread / BX % (BY/2));
+        float dh = (float)(ss[sC(sx, by, sz, sLx, sLy)] * (
              (float)(ss[sC(sx-1,by,sz, sLx, sLy)] + ss[sC(sx+1, by, sz, sLx, sLy)] + 
                      ss[sC(sx,by-1,sz, sLx, sLy)] + ss[sC(sx, by+1, sz, sLx, sLy)] +
-                     ss[sC(sx,by,sz-1, sLx, sLy)] + ss[sC(sx, by, sz+1, sLx, sLy)]) + h*h2));
+                     ss[sC(sx,by,sz-1, sLx, sLy)] + ss[sC(sx, by, sz+1, sLx, sLy)]) + h*field_black[thread]));
 
-        c = signbit(dh-EPSILON) | signbit(gpu_rand01(&lstate, &linc) - expf(dh * B));
+        int c = signbit(dh-EPSILON) | signbit(gpu_rand01(&local_state[thread], &local_inc[thread]) - expf(dh * B));
         ss[sC(sx, by, sz, sLx, sLy)] *= (1 - 2*c);
       }
-
+    }
+    // Publish only after the complete shared-memory black stage.
+    for (int thread = 0; thread < numThreads; ++thread) {
+      const int blockIdx_x = team % gridDim_x;
+      const int blockIdx_y = team / gridDim_x % gridDim_y;
+      const int blockIdx_z = team / gridDim_x / gridDim_y % gridDim_z;
+      const int sx = thread % BX;
+      const int ty = thread / BX % (BY/2);
+      const int sz = (thread * 2) / (BX * BY) % BZ;
+      const int sy1 = 2*ty, sy2 = 2*ty+1;
+      const int x = blockIdx_x*BX+sx;
+      const int y1 = (2*blockIdx_y+((blockIdx_x+blockIdx_z+alt)&1))*BY+sy1;
+      const int y2 = y1+1, z = blockIdx_z*BZ+sz;
+      const int tid = z*L*L/4+(blockIdx_y*BY/2+ty)*L+x;
       /* copy data back to gmem */
       s[C(x, y1, z, L)] = ss[sC(sx, sy1, sz, sLx, sLy)];
       s[C(x, y2, z, L)] = ss[sC(sx, sy2, sz, sLx, sLy)]; 
       /* update random number state */
-      state[tid] = lstate;
-      inc[tid] = linc;
+      state[tid] = local_state[thread];
+      inc[tid] = local_inc[thread];
     }
   }
 }
