@@ -1,1 +1,8 @@
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  cmake_minimum_required(VERSION 3.16)
+  project(convolution3D_serial LANGUAGES CXX)
+endif()
 add_executable(convolution3D-serial main.cpp)
+target_compile_features(convolution3D-serial PRIVATE cxx_std_17)
+add_executable(convolution3D-accuracy accuracy.cpp)
+target_compile_features(convolution3D-accuracy PRIVATE cxx_std_17)
