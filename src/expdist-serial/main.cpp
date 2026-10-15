@@ -2,7 +2,12 @@
 #include <stdlib.h>
 #include <math.h>
 #include <chrono>
-#include <random>
+#include <cstdint>
+#include <cerrno>
+#include <climits>
+#include <limits>
+#include <cstring>
+#include <string>
 #include "kernel.h"
 
 template <typename FP, int dim>
@@ -24,8 +29,8 @@ FP host_cost (FP *A, FP *B, FP *scale_A, FP *scale_B, int m, int n) {
 template <typename FP>
 void test(const int size, const int repeat) {
 
-  const int nblocks = ceilf(size / (block_size_x * tile_size_x)) * 
-                      ceilf(size / (block_size_y * tile_size_y));
+  const int nblocks = ((size + block_size_x * tile_size_x - 1) / (block_size_x * tile_size_x)) *
+                      ((size + block_size_y * tile_size_y - 1) / (block_size_y * tile_size_y));
 
   size_t point_size_bytes = sizeof(FP) * size * 2;
   size_t scale_size_bytes = sizeof(FP) * size * 2;
@@ -33,6 +38,7 @@ void test(const int size, const int repeat) {
 
   FP *A = (FP*) malloc (point_size_bytes);
   FP *B = (FP*) malloc (point_size_bytes);
+  if(!A||!B){free(A);free(B);fprintf(stderr,"Allocation failed\n");exit(1);}
   for (int i = 0; i < size * 2; i++) {
     A[i] = 1;
     B[i] = 0;
@@ -40,16 +46,18 @@ void test(const int size, const int repeat) {
 
   FP *scaleA = (FP*) malloc (scale_size_bytes);
   FP *scaleB = (FP*) malloc (scale_size_bytes);
+  if(!scaleA||!scaleB){free(A);free(B);free(scaleA);free(scaleB);fprintf(stderr,"Allocation failed\n");exit(1);}
   for (int i = 0; i < size; i++) {
     scaleA[i] = 1;
     scaleB[i] = 1;
   }
 
   FP *cost = (FP*) malloc (cost_size_bytes);
+  if(!scaleA||!scaleB||!cost){free(A);free(B);free(scaleA);free(scaleB);free(cost);fprintf(stderr,"Allocation failed\n");exit(1);}
 
   {
-    const int nblocks = ceilf(size / (block_size_x * tile_size_x)) * 
-                        ceilf(size / (block_size_y * tile_size_y));
+    const int nblocks = ((size + block_size_x * tile_size_x - 1) / (block_size_x * tile_size_x)) *
+                        ((size + block_size_y * tile_size_y - 1) / (block_size_y * tile_size_y));
 
     FP output;
 
@@ -66,10 +74,22 @@ void test(const int size, const int repeat) {
 
     printf("    device result: %lf\n", (double)output);
 
+    if(const char*prefix=getenv("EXPDIST_DUMP")){
+      std::string path=std::string(prefix)+"."+std::to_string(sizeof(FP))+".bin";
+      FILE*f=fopen(path.c_str(),"wb");if(!f){perror("dump");exit(1);}
+      uint32_t h[5]={0x45585031u,uint32_t(size),uint32_t(nblocks),uint32_t(sizeof(FP)),uint32_t(repeat)};
+      bool ok=fwrite(h,sizeof(h),1,f)==1&&fwrite(&output,sizeof(FP),1,f)==1&&
+        fwrite(A,sizeof(FP),size*2,f)==size_t(size*2)&&fwrite(B,sizeof(FP),size*2,f)==size_t(size*2)&&
+        fwrite(scaleA,sizeof(FP),size,f)==size_t(size)&&fwrite(scaleB,sizeof(FP),size,f)==size_t(size)&&
+        fwrite(cost,sizeof(FP),nblocks,f)==size_t(nblocks);
+      if(fclose(f))ok=false;
+      if(!ok){fprintf(stderr,"Dump failed\n");exit(1);}
+    }
+
     output = host_cost<FP, 2>(A, B, scaleA, scaleB, size, size);
     printf("      host result: %lf\n", (double)output);
 
-    printf("analytical result: %lf\n\n", size * size * exp(-1.0));
+    printf("analytical result: %lf\n\n", double(size) * size * exp(-1.0));
   }
 
   free(A);
@@ -85,8 +105,12 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  const int size = atoi(argv[1]);
-  const int repeat = atoi(argv[2]);
+  int args[2];
+  for(int i=0;i<2;++i){char*end=nullptr;errno=0;long v=strtol(argv[i+1],&end,10);
+    if(errno||!argv[i+1][0]||*end||v<1||v>INT_MAX/2){fprintf(stderr,"Positive bounded integer required\n");return 1;}args[i]=int(v);}
+  const int size=args[0],repeat=args[1];
+  uint64_t groups=((uint64_t(size)+127)/128)*((uint64_t(size)+31)/32);
+  if(groups>INT_MAX||uint64_t(size)*2>SIZE_MAX/sizeof(double)){fprintf(stderr,"Unsupported dimensions\n");return 1;}
 
   printf("Test single precision\n");
   test<float>(size, repeat);
