@@ -3,58 +3,28 @@
 #include <string.h>
 #include <chrono>
 #include <vector>
+#include "kernel.h"
 #include "reference.h"
+#include "state_io.h"
+#include <cerrno>
+#include <climits>
+#include <cinttypes>
 
 // Example
 // https://pytorch.org/docs/stable/generated/torch.flip.html
-
-template <typename scalar_t>
-void flip_kernel(
-    const scalar_t* in_tensor,
-          scalar_t* out_tensor,
-    int64_t  n,
-    const int64_t* flip_dims,
-    const int64_t  flip_dims_size,
-    const int64_t* strides,
-    const int64_t* strides_contiguous,
-    const int64_t* shape,
-    const int64_t  total_dims) 
-{
-  for (int64_t linear_index = 0; linear_index < n; linear_index++) {
-
-    int64_t cur_indices = linear_index;
-    int64_t rem = 0;
-    int64_t dst_offset = 0;
-
-    for (int64_t i = 0; i < total_dims; i++) {
-      int64_t temp = cur_indices;
-      cur_indices = cur_indices / strides_contiguous[i];
-      rem = temp - cur_indices * strides_contiguous[i];
-      for (int64_t j = 0; j < flip_dims_size; j++) {
-        // flip the indices if it is in flip_dims
-        if (i == flip_dims[j]) {
-          cur_indices = shape[i] - 1 - cur_indices;
-        }
-      }
-      dst_offset += cur_indices * strides[i];
-      cur_indices = rem;
-    }
-    out_tensor[linear_index] = in_tensor[dst_offset];
-  }
-}
 
 // display the values of a property in a tensor
 void property (const char* name, std::vector<int64_t> p)
 {
   printf("%s: ( ", name);
   for (uint64_t i = 0; i < p.size(); i++) {
-    printf("%lu ", p[i]);
+    printf("%" PRId64 " ", p[i]);
   }
   printf(")\n");
 }
 
 template <typename scalar_t>
-void flip (const int64_t num_dims, const int64_t num_flip_dims,
+int flip (const int64_t num_dims, const int64_t num_flip_dims,
            const int32_t dim_size, const int32_t repeat)
 {
   std::vector<int64_t> flip;
@@ -91,12 +61,17 @@ void flip (const int64_t num_dims, const int64_t num_flip_dims,
 
   scalar_t *input = (scalar_t*) malloc (input_size_bytes);
 
+  if (!input) { fprintf(stderr,"Flip allocation failed\n"); return 1; }
   for (int i = 0; i < n; i++) {
     input[i] = (scalar_t) i;
   }
 
   scalar_t *output = (scalar_t*) malloc(output_size_bytes);
   scalar_t *output_ref = (scalar_t*) malloc(output_size_bytes);
+  if (!output || !output_ref) {
+    fprintf(stderr,"Flip allocation failed\n");free(input);free(output);free(output_ref);return 1;
+  }
+  int status=0;
 
   scalar_t *d_input = input; 
   scalar_t *d_output = output; 
@@ -105,6 +80,7 @@ void flip (const int64_t num_dims, const int64_t num_flip_dims,
   int64_t *d_strides = stride.data();
   int64_t *d_strides_contiguous = stride.data();
 
+  if (!flip_state(input,n,sizeof(scalar_t),num_dims,shape[0],num_flip_dims,repeat,0)) { status=1;goto cleanup; }
   {
     // warmup and verify
     flip_kernel<scalar_t>(
@@ -117,6 +93,7 @@ void flip (const int64_t num_dims, const int64_t num_flip_dims,
 
     int error = memcmp(output, output_ref, output_size_bytes);
     printf("%s\n", error ? "FAIL" : "PASS");
+    if (error) status=1;
 
     #ifdef EXAMPLE
       for (int i = 0; i < n; i++) {
@@ -143,11 +120,14 @@ void flip (const int64_t num_dims, const int64_t num_flip_dims,
     auto end = std::chrono::steady_clock::now();
     auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     printf("Average execution time of the flip kernel: %f (ms)\n", (time * 1e-6f) / repeat);
+    if (!flip_state(output,n,sizeof(scalar_t),num_dims,shape[0],num_flip_dims,repeat,1)) { status=1;goto cleanup; }
   }
 
+cleanup:
   free(input);
   free(output);
   free(output_ref);
+  return status;
 }
 
 int main(int argc, char* argv[])
@@ -157,9 +137,21 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  const int64_t num_dims = atoi(argv[1]);
-  const int64_t dim_size = atoi(argv[2]);
-  const int32_t repeat = atoi(argv[3]);
+  setvbuf(stdout,nullptr,_IOLBF,0);
+  int args[3];
+  for (int k=0;k<3;++k) {
+    char* tail=nullptr;errno=0;long value=strtol(argv[k+1],&tail,10);
+    if(errno || tail==argv[k+1] || *tail || value<=0 || value>INT_MAX ||
+       argv[k+1][0]<'0' || argv[k+1][0]>'9') {
+      fprintf(stderr,"Invalid dimensions, size or repeat\n");return 1;
+    }
+    args[k]=int(value);
+  }
+  if(args[0]!=3 || args[1]>1290) {
+    fprintf(stderr,"Source driver requires3 dimensions and size<=1290 (int initialization bound)\n");return 1;
+  }
+  const int64_t num_dims=args[0],dim_size=args[1];
+  const int32_t repeat=args[2];
 
 #ifdef EXAMPLE
   const int64_t num_flip_dims = 2;
@@ -168,10 +160,10 @@ int main(int argc, char* argv[])
 #endif
 
   printf("=========== Data type is FP32 ==========\n");
-  flip<float>(num_dims, num_flip_dims, dim_size, repeat);
+  if (flip<float>(num_dims, num_flip_dims, dim_size, repeat)) return 1;
 
   printf("=========== Data type is FP64 ==========\n");
-  flip<double>(num_dims, num_flip_dims, dim_size, repeat);
+  if (flip<double>(num_dims, num_flip_dims, dim_size, repeat)) return 1;
 
   return 0;
 }
