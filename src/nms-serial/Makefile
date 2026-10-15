@@ -6,12 +6,17 @@ CC        = g++
 OPTIMIZE  = yes
 DEBUG     = no
 LAUNCHER  =
+BYTE_ATOMIC = no
 
 program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include -DBYTE_ATOMIC
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall
+
+ifeq ($(BYTE_ATOMIC),yes)
+  CFLAGS += -DBYTE_ATOMIC
+endif
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
