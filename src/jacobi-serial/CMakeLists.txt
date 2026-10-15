@@ -1,8 +1,10 @@
-# jacobi-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME jacobi
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES simulation math
-)
+cmake_minimum_required(VERSION 3.16)
+project(jacobi_serial LANGUAGES CXX)
+add_executable(jacobi-serial main.cpp jacobi.cpp capture.cpp)
+add_executable(jacobi-serial-check check.cpp source_cpu.cpp jacobi.cpp capture.cpp)
+foreach(target jacobi-serial jacobi-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off)
+endforeach()
+enable_testing()
+add_test(NAME jacobi-bounded COMMAND jacobi-serial-check)

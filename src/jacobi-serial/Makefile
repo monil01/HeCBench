@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp jacobi.cpp capture.cpp
+obj     = $(source:.cpp=.o)
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall 
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -ffp-contract=off
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp jacobi.hpp Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
@@ -33,3 +33,8 @@ clean:
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 
+
+check: check.cpp source_cpu.cpp jacobi.cpp capture.cpp jacobi.hpp
+	$(CC) $(CFLAGS) check.cpp source_cpu.cpp jacobi.cpp capture.cpp -o $@
+
+.PHONY: run clean

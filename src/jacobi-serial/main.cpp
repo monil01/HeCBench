@@ -18,11 +18,12 @@
 #include <limits>
 #include <ctime>
 #include <chrono>
+#include <cstdlib>
+#include <stdexcept>
+#include "jacobi.hpp"
 
-// A multiple of thread block size.
-// Reduced from 2048 in the GPU version so the serial variant completes
-// within the CI timeout (serial has no ~1000x parallel speedup available).
-#define N 256
+// Original OMP AND CUDA standard. Never reduce for host runtime.
+#define N 2048
 
 #define IDX(i, j) ((i) + (j) * N)
 
@@ -45,13 +46,19 @@ void initialize_data (float* f) {
   }
 }
 
-int main () {
+struct Fields {
+  float* f=nullptr;float* old=nullptr;
+  ~Fields(){free(f);free(old);}
+};
+int jacobi_main () {
   // Begin wall timing
   auto start_time = std::chrono::steady_clock::now();
 
   // Reserve space for the scalar field and the "old" copy of the data
   float* f = (float*) aligned_alloc(64, N * N * sizeof(float));
   float* f_old = (float*) aligned_alloc(64, N * N * sizeof(float));
+  Fields memory;memory.f=f;memory.old=f_old;
+  if(!f||!f_old)throw std::bad_alloc();
   // Initialize error to a large number
   float error = {std::numeric_limits<float>::max()};
   const float tolerance = 1.e-5f;
@@ -60,11 +67,13 @@ int main () {
   // have to worry about the boundary points later)
   initialize_data(f);
   initialize_data(f_old);
+  work_updates=work_copies=0;
 
   // Iterate until we're converged (but set a cap on the maximum number of
   // iterations to avoid any possible hangs)
   const int max_iters = 10000;
   int num_iters = 0;
+  capture_begin(f,N,max_iters,tolerance);
 
 {
   auto start = std::chrono::steady_clock::now();
@@ -72,31 +81,19 @@ int main () {
   while (error > tolerance && num_iters < max_iters) {
     // Initialize error to zero (we'll add to it the following step)
     // Perform a Jacobi relaxation step
-    error = 0.f;
-    
-    for (int i = 1; i <= N-2; i++) {
-      for (int j = 1; j <= N-2; j++) {
-        float t = 0.25f * (f_old[IDX(i-1,j)] +
-                           f_old[IDX(i+1,j)] +
-                           f_old[IDX(i,j-1)] +
-                           f_old[IDX(i,j+1)]);
-        float df = t - f_old[IDX(i, j)];
-        f[IDX(i,j)] = t;
-        error += df * df;
-      }
-    }
+    error = jacobi_step(f,f_old,N);
+    // Optional read-only capture observer never controls iteration/convergence.
+    capture_before_copy(f,f_old,error,num_iters);
       
     // Swap the old data and the new data
     // We're doing this explicitly for pedagogical purposes, even though
     // in this specific application a std::swap would have been OK
-    for (int j = 0; j < N; j++) 
-      for (int i = 0; i < N; i++) 
-        if (j >= 1 && j <= N-2 && i >= 1 && i <= N-2)
-          f_old[IDX(i,j)] = f[IDX(i,j)];
+    jacobi_copy(f,f_old,N);
 
     // Normalize the L2-norm of the error by the number of data points
     // and then take the square root
     error = sqrtf(error / (N * N));
+    capture_error(error,num_iters);
 
     // Periodically print out the current error
     if (num_iters % 1000 == 0) {
@@ -108,24 +105,27 @@ int main () {
   }
 
   auto end = std::chrono::steady_clock::now();
-  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count()-capture_loop_ns;
   std::cout << "Average execution time per iteration: " << (time * 1e-9f) / num_iters << " (s)\n";
 }
 
   // If we took fewer than max_iters steps and the error is below the tolerance,
   // we succeeded. Otherwise, we failed.
 
-  if (error <= tolerance && num_iters < max_iters) {
+  capture_end(f_old,num_iters);
+  bool success=converged(error,num_iters,max_iters,tolerance);
+  if (success) {
     std::cout << "PASS" << std::endl;
   }
   else {
     std::cout << "FAIL" << std::endl;
-    return -1;
   }
 
   // CLean up memory allocations
   free(f);
   free(f_old);
+  memory.f=memory.old=nullptr;
+  if(!success)return -1;
 
   // End wall timing
   auto end_time = std::chrono::steady_clock::now();
@@ -134,4 +134,10 @@ int main () {
   std::cout << "Total elapsed time: " << std::setprecision(4) << duration << " seconds" << std::endl;
 
   return 0;
+}
+
+int main(int argc,char**) {
+  if(argc!=1){fprintf(stderr,"Usage: main (original fixed2048 grid, no arguments)\n");return 1;}
+  try{return jacobi_main();}
+  catch(const std::exception& e){fprintf(stderr,"Jacobi error: %s\n",e.what());return 2;}
 }
