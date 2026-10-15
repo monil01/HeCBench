@@ -1,9 +1,12 @@
-# aidw-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME aidw
-    MODEL omp
-    SOURCES main.cpp
-    ENABLE_FASTMATH true
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(aidw_serial LANGUAGES CXX)
+endif()
+add_executable(aidw-serial main.cpp kernels.cpp reference.cpp)
+add_executable(aidw-serial-check check.cpp kernels.cpp reference.cpp)
+foreach(target aidw-serial aidw-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off)
+endforeach()
+enable_testing()
+add_test(NAME aidw-serial-math COMMAND aidw-serial-check)

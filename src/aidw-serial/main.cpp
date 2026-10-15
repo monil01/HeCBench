@@ -1,16 +1,15 @@
-#include "omp_serial_stub.h"
 /*
- * GPU-accelerated AIDW interpolation algorithm 
+ * GPU-accelerated AIDW interpolation algorithm
  *
  * Implemented with / without CUDA Shared Memory
  *
  * By Dr.Gang Mei
  *
- * Created on 2015.11.06, China University of Geosciences, 
+ * Created on 2015.11.06, China University of Geosciences,
  *                        gang.mei@cugb.edu.cn
- * Revised on 2015.12.14, China University of Geosciences, 
+ * Revised on 2015.12.14, China University of Geosciences,
  *                        gang.mei@cugb.edu.cn
- * 
+ *
  * Related publications:
  *  1) "Evaluating the Power of GPU Acceleration for IDW Interpolation Algorithm"
  *     http://www.hindawi.com/journals/tswj/2014/171574/
@@ -21,132 +20,32 @@
  */
 
 #include <cstdio>
-#include <cstdlib>     
+#include <cstdlib>
 #include <vector>
 #include <cmath>
 #include <chrono>
-#include "reference.h"
+#include "aidw.h"
+#include <cerrno>
+#include <climits>
+#include <cstring>
+#include <exception>
+#include <stdexcept>
 
-#define min(a,b) ((a) < (b) ? (a) : (b))
 
-// Calculate the power parameter, and then weighted interpolating
-// Without using shared memory
-void AIDW_Kernel(
-    const float *__restrict dx, 
-    const float *__restrict dy,
-    const float *__restrict dz,
-    const int dnum,
-    const float *__restrict ix,
-    const float *__restrict iy,
-          float *__restrict iz,
-    const int inum,
-    const float area,
-    const float *__restrict avg_dist) 
 
-{
-  for (int tid = 0; tid < inum; tid++) {
-    float sum = 0.f, dist = 0.f, t = 0.f, z = 0.f, alpha = 0.f;
-
-    float r_obs = avg_dist[tid];                // The observed average nearest neighbor distance
-    float r_exp = 1.f / (2.f * sqrtf(dnum / area)); // The expected nearest neighbor distance for a random pattern
-    float R_S0 = r_obs / r_exp;                 // The nearest neighbor statistic
-
-    // Normalize the R(S0) measure such that it is bounded by 0 and 1 by a fuzzy membership function 
-    float u_R = 0.f;
-    if(R_S0 >= R_min) u_R = 0.5f-0.5f * cosf(3.1415926f / R_max * (R_S0 - R_min));
-    if(R_S0 >= R_max) u_R = 1.f;
-
-    // Determine the appropriate distance-decay parameter alpha by a triangular membership function
-    // Adaptive power parameter: a (alpha)
-    if(u_R>= 0.f && u_R<=0.1f)  alpha = a1; 
-    if(u_R>0.1f && u_R<=0.3f)  alpha = a1*(1.f-5.f*(u_R-0.1f)) + a2*5.f*(u_R-0.1f);
-    if(u_R>0.3f && u_R<=0.5f)  alpha = a3*5.f*(u_R-0.3f) + a1*(1.f-5.f*(u_R-0.3f));
-    if(u_R>0.5f && u_R<=0.7f)  alpha = a3*(1.f-5.f*(u_R-0.5f)) + a4*5.f*(u_R-0.5f);
-    if(u_R>0.7f && u_R<=0.9f)  alpha = a5*5.f*(u_R-0.7f) + a4*(1.f-5.f*(u_R-0.7f));
-    if(u_R>0.9f && u_R<=1.f)  alpha = a5;
-    alpha *= 0.5f; // Half of the power
-
-    // Weighted average
-    for(int j = 0; j < dnum; j++) {
-      dist = (ix[tid] - dx[j]) * (ix[tid] - dx[j]) + (iy[tid] - dy[j]) * (iy[tid] - dy[j]) ;
-      t = 1.f /( powf(dist, alpha));  sum += t;  z += dz[j] * t;
-    }
-    iz[tid] = z / sum;
-  }
+static int integer(const char *text, bool positive, int limit) {
+  char *end = nullptr;
+  errno = 0;
+  long value = strtol(text,&end,10);
+  if (errno || end == text || *end || value < (positive ? 1 : INT_MIN) || value > limit)
+    throw std::runtime_error("invalid or out-of-range integer argument");
+  return static_cast<int>(value);
 }
-
-// Calculate the power parameter, and then weighted interpolating
-// With using shared memory (Tiled version of the stage 2)
-void AIDW_Kernel_Tiled(
-    const float *__restrict dx, 
-    const float *__restrict dy,
-    const float *__restrict dz,
-    const int dnum,
-    const float *__restrict ix,
-    const float *__restrict iy,
-          float *__restrict iz,
-    const int inum,
-    const float area,
-    const float *__restrict avg_dist)
-{
-  {
-    float sdx[BLOCK_SIZE];
-    float sdy[BLOCK_SIZE];
-    float sdz[BLOCK_SIZE];
-    {
-      int lid = omp_get_thread_num();
-      int tid = omp_get_team_num() * BLOCK_SIZE + lid;
-      if (tid < inum) {
-        float dist = 0.f, t = 0.f, alpha = 0.f;
-        int part = (dnum - 1) / BLOCK_SIZE;
-        int m, e;
-
-        float sum_up = 0.f;
-        float sum_dn = 0.f;   
-        float six_s, siy_s;
-
-        float r_obs = avg_dist[tid];               //The observed average nearest neighbor distance
-        float r_exp = 1.f / (2.f * sqrtf(dnum / area)); // The expected nearest neighbor distance for a random pattern
-        float R_S0 = r_obs / r_exp;                //The nearest neighbor statistic
-
-        float u_R = 0.f;
-        if(R_S0 >= R_min) u_R = 0.5f-0.5f * cosf(3.1415926f / R_max * (R_S0 - R_min));
-        if(R_S0 >= R_max) u_R = 1.f;
-
-        // Determine the appropriate distance-decay parameter alpha by a triangular membership function
-        // Adaptive power parameter: a (alpha)
-        if(u_R>= 0.f && u_R<=0.1f)  alpha = a1; 
-        if(u_R>0.1f && u_R<=0.3f)  alpha = a1*(1.f-5.f*(u_R-0.1f)) + a2*5.f*(u_R-0.1f);
-        if(u_R>0.3f && u_R<=0.5f)  alpha = a3*5.f*(u_R-0.3f) + a1*(1.f-5.f*(u_R-0.3f));
-        if(u_R>0.5f && u_R<=0.7f)  alpha = a3*(1.f-5.f*(u_R-0.5f)) + a4*5.f*(u_R-0.5f);
-        if(u_R>0.7f && u_R<=0.9f)  alpha = a5*5.f*(u_R-0.7f) + a4*(1.f-5.f*(u_R-0.7f));
-        if(u_R>0.9f && u_R<=1.f)  alpha = a5;
-        alpha *= 0.5f; // Half of the power
-
-        float six_t = ix[tid];
-        float siy_t = iy[tid];
-        for(m = 0; m <= part; m++) {  // Weighted Sum  
-          int num_threads = min(BLOCK_SIZE, dnum - BLOCK_SIZE*m);
-          if (lid < num_threads) {
-            sdx[lid] = dx[lid + BLOCK_SIZE * m];
-            sdy[lid] = dy[lid + BLOCK_SIZE * m];
-            sdz[lid] = dz[lid + BLOCK_SIZE * m];
-          }
-          for(e = 0; e < BLOCK_SIZE; e++) {            
-            six_s = six_t - sdx[e];
-            siy_s = siy_t - sdy[e];
-            dist = (six_s * six_s + siy_s * siy_s);
-            t = 1.f / (powf(dist, alpha));  sum_dn += t;  sum_up += t * sdz[e];                
-          }
-        }
-        iz[tid] = sum_up / sum_dn;
-      }
-    }
-  }
+static void dump_array(FILE *f, const void *p, size_t count, size_t size) {
+  if (fwrite(p,size,count,f) != count) throw std::runtime_error("dump write failed");
 }
-
-int main(int argc, char *argv[])
-{
+int main(int argc, char *argv[]) {
+ try {
   if (argc != 4) {
     printf("Usage: %s <pts> <check> <iterations>\n", argv[0]);
     printf("pts: number of points (unit: 1K)\n");
@@ -154,9 +53,9 @@ int main(int argc, char *argv[])
     return 1;
   }
 
-  const int numk = atoi(argv[1]); // number of points (unit: 1K)
-  const int check = atoi(argv[2]); // do check for small problem sizes
-  const int iterations = atoi(argv[3]); // repeat kernel execution
+  const int numk = integer(argv[1], true, INT_MAX / 1024); // number of points (unit: 1K)
+  const int check = integer(argv[2], false, INT_MAX); // do check for small problem sizes
+  const int iterations = integer(argv[3], true, INT_MAX); // repeat kernel execution
 
   const int dnum = numk * 1024;
   const int inum = dnum;
@@ -170,6 +69,11 @@ int main(int argc, char *argv[])
   std::vector<float> ix(inum), iy(inum), iz(inum);
   std::vector<float> h_iz(inum);
 
+  const char *dump_path = getenv("AIDW_DUMP");
+  const bool capture = dump_path && *dump_path;
+  std::vector<Trace> rt(capture ? inum : 0), nt(capture ? inum : 0), tt(capture ? inum : 0);
+  std::vector<float> warm_naive, warm_tiled, final_naive;
+  bool all_ok = true;
   srand(123);
   for(int i = 0; i < dnum; i++)
   {
@@ -195,8 +99,8 @@ int main(int argc, char *argv[])
 
   if (check) {
     printf("Verification enabled\n");
-    reference (dx.data(), dy.data(), dz.data(), dnum, ix.data(), 
-               iy.data(), h_iz.data(), inum, area, avg_dist.data());
+    source_reference (dx.data(), dy.data(), dz.data(), dnum, ix.data(),
+               iy.data(), h_iz.data(), inum, area, avg_dist.data(), capture ? rt.data() : nullptr);
   } else {
     printf("Verification disabled\n");
   }
@@ -211,17 +115,21 @@ int main(int argc, char *argv[])
 
   {
     // Weighted Interpolate using AIDW
-    AIDW_Kernel(d_dx, d_dy, d_dz, dnum, d_ix, d_iy, d_iz, inum, area, d_avg_dist);
+    AIDW_Kernel(d_dx, d_dy, d_dz, dnum, d_ix, d_iy, d_iz, inum, area, d_avg_dist, capture ? nt.data() : nullptr);
+    if (capture) warm_naive = iz;
 
     if (check) {
       bool ok = verify (iz.data(), h_iz.data(), inum, EPS);
       printf("%s\n", ok ? "PASS" : "FAIL");
+      all_ok = ok && all_ok;
     }
 
-    AIDW_Kernel_Tiled(d_dx, d_dy, d_dz, dnum, d_ix, d_iy, d_iz, inum, area, d_avg_dist);
+    AIDW_Kernel_Tiled(d_dx, d_dy, d_dz, dnum, d_ix, d_iy, d_iz, inum, area, d_avg_dist, capture ? tt.data() : nullptr);
+    if (capture) warm_tiled = iz;
     if (check) {
       bool ok = verify (iz.data(), h_iz.data(), inum, EPS);
       printf("%s\n", ok ? "PASS" : "FAIL");
+      all_ok = ok && all_ok;
     }
 
     auto start = std::chrono::steady_clock::now();
@@ -232,6 +140,8 @@ int main(int argc, char *argv[])
     auto end = std::chrono::steady_clock::now();
     auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     printf("Average execution time of AIDW_Kernel       %f (s)\n", (time * 1e-9f) / iterations);
+    if (capture) final_naive = iz;
+    if (check) all_ok = verify(iz.data(),h_iz.data(),inum,EPS) && all_ok;
 
     start = std::chrono::steady_clock::now();
 
@@ -243,5 +153,25 @@ int main(int argc, char *argv[])
     printf("Average execution time of AIDW_Kernel_Tiled %f (s)\n", (time * 1e-9f) / iterations);
   }
 
-  return 0;
+
+  if (check) all_ok = verify(iz.data(),h_iz.data(),inum,EPS) && all_ok;
+  if (capture) {
+    FILE *f = fopen(dump_path,"wb");
+    if (!f) throw std::runtime_error("cannot open AIDW_DUMP");
+    int header[5] = {0x41494457,dnum,inum,iterations,check};
+    dump_array(f,header,5,sizeof(int));
+    dump_array(f,&area,1,sizeof(float));
+    const float *fields[] = {dx.data(),dy.data(),dz.data(),ix.data(),iy.data(),
+      avg_dist.data(),h_iz.data(),warm_naive.data(),warm_tiled.data(),final_naive.data(),iz.data()};
+    for (int k=0;k<11;++k) dump_array(f,fields[k],k<3 || k==5 ? dnum : inum,sizeof(float));
+    dump_array(f,rt.data(),inum,sizeof(Trace));
+    dump_array(f,nt.data(),inum,sizeof(Trace));
+    dump_array(f,tt.data(),inum,sizeof(Trace));
+    if (fclose(f)) throw std::runtime_error("dump close failed");
+  }
+  return all_ok ? 0 : 2;
+ } catch (const std::exception &e) {
+   fprintf(stderr,"AIDW error: %s\n",e.what());
+   return 1;
+ }
 }
