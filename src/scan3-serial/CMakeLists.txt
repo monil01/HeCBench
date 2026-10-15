@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME scan3
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+project(scan3_serial LANGUAGES CXX)
+add_executable(scan3-serial main.cpp scan.cpp observe.cpp)
+add_executable(scan3-serial-check check.cpp source_cpu.cpp scan.cpp)
+foreach(target scan3-serial scan3-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off)
+endforeach()
+enable_testing()
+add_test(NAME scan3-bounded COMMAND scan3-serial-check)

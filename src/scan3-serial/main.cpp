@@ -4,6 +4,10 @@
 #include <cstring>
 #include <iostream>
 #include <vector>
+#include <climits>
+#include <cerrno>
+#include <stdexcept>
+#include "scan.hpp"
 
 template <typename T>
 bool isPowerOf2(T val)
@@ -75,19 +79,17 @@ void scanLargeArraysCPUReference(float *output, const float *input,
   }
 }
 
-void exclusiveScan(float *output, const float *input, const unsigned int length)
-{
-  scanLargeArraysCPUReference(output, input, length);
-}
-
-int main(int argc, char *argv[])
+static int positive(const char* text){errno=0;char* end=nullptr;long n=strtol(text,&end,10);if(errno||end==text||*end||n<=0||n>INT_MAX)throw std::runtime_error("arguments must be positive source-range integers");return int(n);}
+static int run(int argc, char *argv[])
 {
   if (argc != 3) {
     std::cout << "Usage: " << argv[0] << " <repeat> <input length>\n";
     return 1;
   }
-  int iterations = atoi(argv[1]);
-  int length = atoi(argv[2]);
+  int iterations = positive(argv[1]);
+  int length = positive(argv[2]);
+  // Original uint32 byte count and signed power-of-two rounding must not wrap.
+  if(length>(1<<29))throw std::runtime_error("length exceeds safe source byte-count/rounding domain");
 
   if (iterations < 1) {
     std::cout << "Error, iterations cannot be 0 or negative. Exiting..\n";
@@ -107,37 +109,48 @@ int main(int argc, char *argv[])
   std::cout << "Executing kernel for " << iterations << " iterations\n";
   std::cout << "-------------------------------------------\n";
 
-  exclusiveScan(output.data(), input.data(), length);
+  observe_begin(input.data(),verificationOutput.data(),length,iterations);
+  work=Work{};
+  thrust_scalar(output.data(), input.data(), length);
+  observe_call(output.data(),0,0);
 
+  observer_ns=0;
   auto start = std::chrono::steady_clock::now();
   for (int n = 0; n < iterations; n++) {
-    exclusiveScan(output.data(), input.data(), length);
+    thrust_scalar(output.data(), input.data(), length);
+    observe_call(output.data(),1,n);
   }
   auto end = std::chrono::steady_clock::now();
-  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count()-observer_ns;
   std::cout << "Average execution time of Serial Thrust exclusive scan: "
             << time * 1e-3f / iterations << " (us)\n";
 
-  if (compare<float>(output.data(), verificationOutput.data(), length, 0.001f)) {
+  bool first=compare<float>(output.data(), verificationOutput.data(), length, 0.001f);
+  if (first) {
     std::cout << "PASS" << std::endl;
   } else {
     std::cout << "FAIL" << std::endl;
   }
 
+  observer_ns=0;
   start = std::chrono::steady_clock::now();
   for (int n = 0; n < iterations; n++) {
-    exclusiveScan(output.data(), input.data(), length);
+    cub_scalar(output.data(), input.data(), length);
+    observe_call(output.data(),2,n);
   }
   end = std::chrono::steady_clock::now();
-  time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+  time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count()-observer_ns;
   std::cout << "Average execution time of Serial CUB exclusive scan: "
             << time * 1e-3f / iterations << " (us)\n";
 
-  if (compare<float>(output.data(), verificationOutput.data(), length, 0.001f)) {
+  bool second=compare<float>(output.data(), verificationOutput.data(), length, 0.001f);
+  if (second) {
     std::cout << "PASS" << std::endl;
   } else {
     std::cout << "FAIL" << std::endl;
   }
 
-  return 0;
+  observe_end(first,second);
+  return first&&second ? 0:1;
 }
+int main(int argc,char** argv){try{return run(argc,argv);}catch(const std::exception& e){std::cerr<<"Scan3 error: "<<e.what()<<'\n';return 2;}}
