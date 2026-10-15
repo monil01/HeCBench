@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME keogh
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+project(keogh_serial LANGUAGES CXX)
+add_executable(keogh-serial main.cpp kernels.cpp)
+target_compile_features(keogh-serial PRIVATE cxx_std_17)
+target_include_directories(keogh-serial PRIVATE ../keogh-cuda)
+target_compile_options(keogh-serial PRIVATE -O3 -Wall -Wextra -fno-lto
+  -fno-tree-vectorize -fno-tree-slp-vectorize)
+target_link_options(keogh-serial PRIVATE -fno-lto)
+target_link_libraries(keogh-serial PRIVATE m)
+set_property(TARGET keogh-serial PROPERTY INTERPROCEDURAL_OPTIMIZATION FALSE)
