@@ -5,13 +5,17 @@
 CC        = g++
 OPTIMIZE  = yes
 DEBUG     = no
+OUTPUT    = no
 LAUNCHER  =
 
 program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include -DBENCH_PRINT
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize
+ifeq ($(OUTPUT),yes)
+  CFLAGS += -DBENCH_PRINT
+endif
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -32,7 +36,7 @@ $(program): $(obj)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj)
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 100000 1000 5
