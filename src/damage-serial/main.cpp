@@ -1,90 +1,80 @@
+#include "damage.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdint>
+#include <cstring>
+#include <cerrno>
+#include <climits>
+#include <exception>
+#include <vector>
 
-#define BLOCK_SIZE 256
-
-static double lcg_random_double(uint64_t *seed) {
-  const uint64_t a = 2806196910506780709ULL;
-  const uint64_t c = 1ULL;
-  *seed = a * (*seed) + c;
-  return (double)(*seed >> 1) / 9223372036854775808.0;
-}
-
-static void damage_of_node(int m, int n, const int *nlist, const int *family,
-                           int *n_neigh, double *damage) {
-  for (int nid = 0; nid < m; nid++) {
-    int lb = nid * BLOCK_SIZE;
-    int ub = lb + BLOCK_SIZE < n ? lb + BLOCK_SIZE : n;
-    int sum = 0;
-    for (int i = lb; i < ub; i++) sum += nlist[i] != -1 ? 1 : 0;
-    n_neigh[nid] = sum;
-    damage[nid] = 1.0 - (double)sum / (double)family[nid];
-  }
-}
-
-static bool validate(int m, int n, const int *nlist, const int *family,
-                     const int *n_neigh, const double *damage) {
-  for (int i = 0; i < m; i++) {
-    int lb = i * BLOCK_SIZE;
-    int ub = lb + BLOCK_SIZE < n ? lb + BLOCK_SIZE : n;
-    int sum = 0;
-    for (int j = lb; j < ub; j++) sum += nlist[j] != -1 ? 1 : 0;
-    double ref_damage = 1.0 - (double)sum / (double)family[i];
-    if (n_neigh[i] != sum || fabs(damage[i] - ref_damage) > 1e-6) return false;
-  }
+static bool positive(const char *s, int *v) {
+  char *end = nullptr;
+  errno = 0;
+  long x = std::strtol(s, &end, 10);
+  if (errno || end == s || *end || x <= 0 || x > INT_MAX) return false;
+  *v = (int)x;
   return true;
 }
-
-int main(int argc, char *argv[]) {
-  if (argc != 3) {
-    std::printf("Usage: %s <number of points> <repeat>\n", argv[0]);
+static bool arguments(int argc, char **argv, int *n, int *repeat) {
+  return argc == 3 && positive(argv[1], n) && positive(argv[2], repeat) &&
+         *n <= INT_MAX - (BLOCK_SIZE - 1);
+}
+static bool dump(const char *directory, const char *name, const void *p, size_t bytes) {
+  char path[4096];
+  if (std::snprintf(path, sizeof(path), "%s/%s", directory, name) >= (int)sizeof(path)) return false;
+  FILE *f = std::fopen(path, "wb");
+  if (!f) return false;
+  bool ok = std::fwrite(p, 1, bytes, f) == bytes;
+  return std::fclose(f) == 0 && ok;
+}
+int main(int argc, char **argv) {
+  int n, repeat;
+  if (!arguments(argc, argv, &n, &repeat)) {
+    std::fprintf(stderr, "Usage: %s <number of points> <repeat> (positive integers)\n", argv[0]);
     return 1;
   }
-  const int n = std::atoi(argv[1]);
-  const int repeat = std::atoi(argv[2]);
-  const int m = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
-  const int padded_n = m * BLOCK_SIZE;
-
-  int *nlist = (int *)std::malloc((size_t)padded_n * sizeof(int));
-  int *family = (int *)std::malloc((size_t)m * sizeof(int));
-  int *n_neigh = (int *)std::malloc((size_t)m * sizeof(int));
-  double *damage = (double *)std::malloc((size_t)m * sizeof(double));
-  if (!nlist || !family || !n_neigh || !damage) return 2;
-
-  uint64_t seed = 123;
-  for (int i = 0; i < padded_n; i++) {
-    nlist[i] = i < n && lcg_random_double(&seed) > 0.5 ? 1 : -1;
-  }
-  for (int i = 0; i < m; i++) {
-    int s = 0;
-    for (int j = 0; j < BLOCK_SIZE; j++) {
-      s += (nlist[i * BLOCK_SIZE + j] != -1) ? 1 : 0;
+  try {
+    int m = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    std::vector<int> nlist(n), family(m), n_neigh(m), ref_n(m);
+    std::vector<double> damage(m), ref_d(m);
+    uint64_t seed = 123;
+    initialize(n, nlist.data(), family.data(), &seed);
+    source_cpu(m, n, nlist.data(), family.data(), ref_n.data(), ref_d.data());
+    const char *capture = std::getenv("DAMAGE_CAPTURE");
+    if (capture && (!dump(capture, "nlist.i32", nlist.data(), nlist.size()*sizeof(int)) ||
+                    !dump(capture, "family.i32", family.data(), family.size()*sizeof(int)))) return 3;
+    std::printf("n=%d groups=%d repeat=%d seed_final=%llu\n", n, m, repeat, (unsigned long long)seed);
+    std::fflush(stdout);
+    for (int variant = 0; variant < 2; ++variant) {
+      auto start = std::chrono::steady_clock::now();
+      for (int i = 0; i < repeat; ++i) {
+        if (variant == 0) damage_of_node(n, nlist.data(), family.data(), n_neigh.data(), damage.data());
+        else damage_of_node_optimized(m, n, nlist.data(), family.data(), n_neigh.data(), damage.data());
+      }
+      auto end = std::chrono::steady_clock::now();
+      auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+      std::printf("Average kernel execution time %f (s)\n", (time * 1e-9f) / repeat);
+      size_t errors = 0;
+      for (int i = 0; i < m; ++i)
+        if (n_neigh[i] != ref_n[i] || !std::isfinite(damage[i]) || std::fabs(damage[i]-ref_d[i]) > 1e-6) ++errors;
+      bool exact = std::memcmp(damage.data(), ref_d.data(), m*sizeof(double)) == 0;
+      bool ok = errors == 0 && exact && production_calls(variant) == (uint64_t)repeat;
+      std::printf("variant=%d calls=%llu checked=%d source_errors=%zu exact=%d\n%s\n", variant,
+                  (unsigned long long)production_calls(variant), m, errors, exact, ok ? "PASS" : "FAIL");
+      if (!ok) return 4;
+      if (capture) {
+        const char *nc = variant ? "optimized-count.i32" : "tree-count.i32";
+        const char *dc = variant ? "optimized-damage.f64" : "tree-damage.f64";
+        if (!dump(capture, nc, n_neigh.data(), m*sizeof(int)) ||
+            !dump(capture, dc, damage.data(), m*sizeof(double))) return 3;
+      }
+      std::fflush(stdout);
     }
-    family[i] = s + 1 + (int)(s * lcg_random_double(&seed));
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "allocation/runtime failure: %s\n", e.what());
+    return 2;
   }
-
-  auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < repeat; i++) damage_of_node(m, n, nlist, family, n_neigh, damage);
-  auto end = std::chrono::steady_clock::now();
-  long time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  std::printf("Average kernel execution time %f (s)\n", (time * 1e-9f) / repeat);
-  bool ok1 = validate(m, n, nlist, family, n_neigh, damage);
-  std::printf("%s\n", ok1 ? "PASS" : "FAIL");
-
-  start = std::chrono::steady_clock::now();
-  for (int i = 0; i < repeat; i++) damage_of_node(m, n, nlist, family, n_neigh, damage);
-  end = std::chrono::steady_clock::now();
-  time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  std::printf("Average kernel execution time %f (s)\n", (time * 1e-9f) / repeat);
-  bool ok2 = validate(m, n, nlist, family, n_neigh, damage);
-  std::printf("%s\n", ok2 ? "PASS" : "FAIL");
-
-  std::free(nlist);
-  std::free(family);
-  std::free(n_neigh);
-  std::free(damage);
-  return ok1 && ok2 ? 0 : 1;
+  return 0;
 }
