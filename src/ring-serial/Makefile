@@ -1,29 +1,25 @@
-CXX       ?= g++
-OPTIMIZE  ?= yes
-DEBUG     ?= no
-LAUNCHER  ?=
-
-program = main
-source  = main.cpp
-obj     = main.o
-
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
-
-ifeq ($(DEBUG),yes)
-  CFLAGS += -g
-endif
+CXX ?= g++
+LAUNCHER ?=
+OPTIMIZE ?= yes
+DEBUG ?= no
+CXXFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-lto -fno-tree-vectorize -fno-tree-slp-vectorize
 ifeq ($(OPTIMIZE),yes)
-  CFLAGS += -O3
+CXXFLAGS += -O3
 endif
-
-$(program): $(obj)
-	$(CXX) $(CFLAGS) $(obj) -o $@
-
-%.o: %.cpp
-	$(CXX) $(CFLAGS) -c $< -o $@
-
+ifeq ($(DEBUG),yes)
+CXXFLAGS += -g
+endif
+.PHONY: all run check clean
+all: main accuracy
+main: main.o copy.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+accuracy: accuracy.o copy.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+%.o: %.cpp copy.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+run: main
+	$(LAUNCHER) ./main 1 67108864 100
+check: accuracy
+	./accuracy
 clean:
-	rm -rf $(program) $(obj)
-
-run: $(program)
-	$(LAUNCHER) ./$(program) 1024 65536 10
+	rm -f main accuracy main.o copy.o accuracy.o
