@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernels.cpp
+obj     = main.o kernels.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp chacha20.h kernels.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

@@ -1,44 +1,18 @@
-#include "omp_serial_stub.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <chrono>
-#include "chacha20.h"
+#include <cerrno>
+#include <climits>
+#include <string>
+#include "kernels.h"
 
-void hex_to_raw(const char* src, const int n /*src size*/, uint8_t* dst, const uint8_t* char_to_uint){
-  for (int i = omp_get_thread_num(); i < n/2; i = i + omp_get_num_threads()) {
-    uint8_t hi = char_to_uint[src[i*2 + 0]];
-    uint8_t lo = char_to_uint[src[i*2 + 1]];
-    dst[i] = (hi << 4) | lo;
-  }
-}
-
-void test_keystreams (
-    const char *__restrict text_key,
-    const char *__restrict text_nonce,
-    const char *__restrict text_keystream,
-    const uint8_t *__restrict char_to_uint,
-    uint8_t *__restrict raw_key,
-    uint8_t *__restrict raw_nonce,
-    uint8_t *__restrict raw_keystream,
-    uint8_t *__restrict result,
-    const int text_key_size,
-    const int text_nonce_size,
-    const int text_keystream_size)
-
-{
-  {
-    {
-      hex_to_raw(text_key, text_key_size, raw_key, char_to_uint);
-      hex_to_raw(text_nonce, text_nonce_size, raw_nonce, char_to_uint);
-      hex_to_raw(text_keystream, text_keystream_size, raw_keystream, char_to_uint);
-   
-      if (omp_get_thread_num() == 0) {
-        Chacha20 chacha(raw_key, raw_nonce);
-        chacha.crypt(result, text_keystream_size / 2);
-      }
-    }
-  }
+static bool save(const char* dir,const char* name,const void* data,size_t bytes) {
+  if(!dir) return true;
+  const std::string path=std::string(dir)+"/"+name;
+  FILE* f=fopen(path.c_str(),"wb"); if(!f) return false;
+  bool ok=fwrite(data,1,bytes,f)==bytes;
+  return fclose(f)==0 && ok;
 }
 
 int main(int argc, char* argv[])
@@ -47,10 +21,15 @@ int main(int argc, char* argv[])
     printf("Usage: %s <repeat>\n", argv[0]);
     return 1;
   }
-  const int repeat = atoi(argv[1]);
+  errno=0;char* end=nullptr;
+  const long parsed=strtol(argv[1],&end,10);
+  if(errno || end==argv[1] || *end || parsed<=0 || parsed>INT_MAX) {
+    fprintf(stderr,"repeat must be a positive signed integer\n");return 1;
+  }
+  const int repeat=static_cast<int>(parsed);
 
   // Initialize lookup table
-  uint8_t char_to_uint[256];
+  uint8_t char_to_uint[256]={};
   for (int i = 0; i < 10; i++) char_to_uint[i + '0'] = i;
   for (int i = 0; i < 26; i++) char_to_uint[i + 'a'] = i + 10;
   for (int i = 0; i < 26; i++) char_to_uint[i + 'A'] = i + 10;
@@ -69,6 +48,11 @@ int main(int argc, char* argv[])
   uint8_t *raw_nonce = (uint8_t*) malloc (nonce_len/2);
   uint8_t *raw_keystream = (uint8_t*) malloc (result_len);
   uint8_t *result = (uint8_t*) malloc (result_len);
+  if(!raw_key || !raw_nonce || !raw_keystream || !result) {
+    free(raw_key);free(raw_nonce);free(raw_keystream);free(result);return 2;
+  }
+  const char* evidence=getenv("CHACHA20_EVIDENCE_DIR");
+  KernelState state={};
 
   {
     auto start = std::chrono::steady_clock::now();
@@ -80,7 +64,7 @@ int main(int argc, char* argv[])
       test_keystreams(
         key, nonce, keystream, char_to_uint, 
         raw_key, raw_nonce, raw_keystream, result,
-        key_len, nonce_len, keystream_len);
+        key_len, nonce_len, keystream_len, evidence && i==repeat-1 ? &state:nullptr);
     }
 
     auto end = std::chrono::steady_clock::now();
@@ -90,11 +74,19 @@ int main(int argc, char* argv[])
 
   int error = memcmp(result, raw_keystream, result_len);
   printf("%s\n", error ? "FAIL" : "PASS");
+  bool saved=true;
+  if(evidence) {
+    saved=save(evidence,"key.bin",raw_key,key_len/2) && save(evidence,"nonce.bin",raw_nonce,nonce_len/2) &&
+      save(evidence,"expected.bin",raw_keystream,result_len) && save(evidence,"cipher.bin",result,result_len) &&
+      save(evidence,"state.bin",state.words,sizeof(state.words)) && save(evidence,"last-block.bin",state.keystream,64);
+    const std::string counts="{\"repetitions\":"+std::to_string(repeat)+",\"teams\":1,\"lanes\":256,\"key_bytes\":32,\"nonce_bytes\":8,\"counter_bits\":64,\"rounds\":20,\"bytes_per_repeat\":"+std::to_string(result_len)+",\"position\":"+std::to_string(state.position)+"}\n";
+    saved=save(evidence,"counts.json",counts.data(),counts.size()) && saved;
+  }
 
   free(result);
   free(raw_keystream);
   free(raw_key);
   free(raw_nonce);
 
-  return 0;
+  return error || !saved ? 3:0;
 }

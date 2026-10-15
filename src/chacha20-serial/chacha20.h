@@ -17,10 +17,10 @@ struct Chacha20Block {
 
   static uint32_t pack4(const uint8_t *a) {
       return
-          uint32_t(a[0] << 0*8) |
-          uint32_t(a[1] << 1*8) |
-          uint32_t(a[2] << 2*8) |
-          uint32_t(a[3] << 3*8);
+          (uint32_t(a[0]) << 0*8) |
+          (uint32_t(a[1]) << 1*8) |
+          (uint32_t(a[2]) << 2*8) |
+          (uint32_t(a[3]) << 3*8);
   }
 
   static void unpack4(uint32_t src, uint8_t *dst) {

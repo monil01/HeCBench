@@ -1,8 +1,11 @@
-# chacha20-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME chacha20
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(chacha20_serial LANGUAGES CXX)
+add_executable(main main.cpp kernels.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize)
+option(CHACHA20_BUILD_TESTS "Build independent mathematical accuracy fixtures" OFF)
+if(CHACHA20_BUILD_TESTS)
+  add_executable(accuracy accuracy.cpp kernels.cpp)
+  target_compile_features(accuracy PRIVATE cxx_std_17)
+  target_compile_options(accuracy PRIVATE -Wall -Wextra -Wno-unknown-pragmas -fno-tree-vectorize -fno-tree-slp-vectorize)
+endif()
