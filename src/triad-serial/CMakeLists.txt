@@ -1,8 +1,10 @@
-# triad-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME triad
-    MODEL omp
-    SOURCES Option.cpp OptionParser.cpp Timer.cpp main.cpp triad.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(triad_serial LANGUAGES CXX)
+add_executable(main Option.cpp OptionParser.cpp Timer.cpp main.cpp triad.cpp kernel.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -ffp-contract=off)
+add_executable(accuracy accuracy.cpp kernel.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+target_compile_options(accuracy PRIVATE -ffp-contract=off)
+enable_testing()
+add_test(NAME triad-math COMMAND accuracy)

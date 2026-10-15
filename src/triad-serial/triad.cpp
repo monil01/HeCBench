@@ -4,6 +4,10 @@
 #include "OptionParser.h"
 #include "Timer.h"
 #include "Utility.h"
+#include "kernel.h"
+#include "state_io.h"
+#include <climits>
+#include <stdexcept>
 
 // ****************************************************************************
 // Function: addBenchmarkSpecOptions
@@ -46,7 +50,12 @@ void addBenchmarkSpecOptions(OptionParser &op)
 void RunBenchmark(OptionParser &op)
 {
   const bool verbose = op.getOptionBool("verbose");
-  const int n_passes = op.getOptionInt("passes");
+  const std::string pass_text=op.getOptionString("passes");
+  std::size_t consumed=0;
+  long long requested=std::stoll(pass_text,&consumed);
+  if(consumed!=pass_text.size()||requested<=0||requested>INT_MAX)
+    throw std::runtime_error("passes must be a positive int");
+  const int n_passes = int(requested);
 
   const int nSizes = 9;
   const int blockSizes[] = { 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 };
@@ -68,7 +77,12 @@ void RunBenchmark(OptionParser &op)
   float *C1 = (float*) malloc (sizeof(float) * maxBlockSize);
 
   const float scalar = 1.75f;
-  const int blockSize = 128;
+  // Source logical blockSize128 is unused by the scalar loop.
+  if(!h_mem||!A0||!B0||!C0||!A1||!B1||!C1){
+    free(h_mem);free(A0);free(B0);free(C0);free(A1);free(B1);free(C1);
+    throw std::runtime_error("Triad allocation failed");
+  }
+  bool all_ok=true;
 
   {
     // Step through sizes forward
@@ -106,8 +120,7 @@ void RunBenchmark(OptionParser &op)
       for (int pass = 0; pass < n_passes; ++pass)
       {
         
-        for (int gid = 0; gid < elemsInBlock; gid++) 
-          C0[gid] = A0[gid] + scalar*B0[gid];
+        triad_kernel(A0,B0,C0,scalar,0,elemsInBlock);
 
         if (elemsInBlock < numMaxFloats)
         {
@@ -134,13 +147,11 @@ void RunBenchmark(OptionParser &op)
             // Execute the kernel
             if (currStream)
             {
-              for (int gid = 0; gid < elemsInBlock; gid++) 
-                C1[crtIdx+gid] = A1[crtIdx+gid] + scalar*B1[crtIdx+gid];
+              triad_kernel(A1,B1,C1,scalar,crtIdx,elemsInBlock);
             }
             else
             {
-              for (int gid = 0; gid < elemsInBlock; gid++) 
-                C0[crtIdx+gid] = A0[crtIdx+gid] + scalar*B0[crtIdx+gid];
+              triad_kernel(A0,B0,C0,scalar,crtIdx,elemsInBlock);
             }
           }
 
@@ -197,6 +208,11 @@ void RunBenchmark(OptionParser &op)
         std::cout << "PASS\n";
       else
         std::cout << "FAIL\n";
+      all_ok=all_ok&&ok;
+      if(!triad_state(i,n_passes,numMaxFloats,elemsInBlock,A0,B0,C0,A1,B1,C1,h_mem)){
+        free(h_mem);free(A0);free(B0);free(C0);free(A1);free(B1);free(C1);
+        throw std::runtime_error("Triad capture failed");
+      }
     }
   }
 
@@ -208,4 +224,5 @@ void RunBenchmark(OptionParser &op)
   free(A1);
   free(B1);
   free(C1);
+  if(!all_ok)throw std::runtime_error("Triad native verification failed");
 }
