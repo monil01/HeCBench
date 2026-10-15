@@ -5,6 +5,10 @@
 #include <chrono>
 #include "kernels.h"
 #include "reference.h"
+#include "state_io.h"
+#include <climits>
+#include <cerrno>
+#include <cstdlib>
 
 template <typename T>
 static void init_p(T *p_real, T *p_imag, int width, int height) {
@@ -23,7 +27,7 @@ static void init_p(T *p_real, T *p_imag, int width, int height) {
 }
 
 template <typename T>
-void tsa(int width, int height, int repeat) {
+bool tsa(int width, int height, int repeat) {
 
   int numel = width * height;
   size_t matrix_size = numel * sizeof(T);
@@ -93,16 +97,16 @@ void tsa(int width, int height, int repeat) {
   T *t_real = d_real[sense];
   T *t_imag = d_imag[sense];
   for (int i = 0; i < numel; i++) {
-    if (fabs(t_real[i] - h_real[i]) > 1e-3) {
+    if (!std::isfinite(t_real[i]) || !std::isfinite(h_real[i]) || fabs(t_real[i] - h_real[i]) > 1e-3) {
       ok = false;
-      break;
     }
-    if (fabs(t_imag[i] - h_imag[i]) > 1e-3) {
+    if (!std::isfinite(t_imag[i]) || !std::isfinite(h_imag[i]) || fabs(t_imag[i] - h_imag[i]) > 1e-3) {
       ok = false;
-      break;
     }
   }
   printf("%s\n", ok ? "PASS" : "FAIL");
+
+  if (!write_state(sizeof(T), width, height, repeat, &a, &b, t_real, t_imag, h_real, h_imag)) ok = false;
 
   delete[] d_real[0];
   delete[] d_imag[0];
@@ -110,23 +114,33 @@ void tsa(int width, int height, int repeat) {
   delete[] d_imag[1];
   delete[] h_real;
   delete[] h_imag;
+  return ok;
 }
 
+#ifndef TSA_NO_MAIN
+static bool positive_int(const char *text, int *value) {
+  if (!*text) return false;
+  errno=0;
+  char *end;
+  long parsed=strtol(text,&end,10);
+  if (errno || *end || parsed<=0 || parsed>INT_MAX) return false;
+  *value=(int)parsed;
+  return true;
+}
 int main(int argc, char** argv) {
-  if (argc != 4) {
-    printf("Usage: %s <matrix width> <matrix height> <repeat>\n", argv[0]);
+  int width,height,repeat;
+  if (argc!=4 || !positive_int(argv[1],&width) || !positive_int(argv[2],&height) ||
+      !positive_int(argv[3],&repeat) ||
+      (long long)(height+104LL)*width>INT_MAX ||
+      (long long)((width+9LL)/10)*((height+23LL)/24)>INT_MAX) {
+    fprintf(stderr,"Usage: %s <positive matrix width> <positive matrix height> <positive repeat> (source int indexing limits)\n",argv[0]);
     return 1;
   }
-  int width = atoi(argv[1]);   // matrix width
-  int height = atoi(argv[2]);  // matrix height
-  int repeat = atoi(argv[3]);  // repeat kernel execution
-
   printf("TSA in float32\n");
-  tsa<float>(width, height, repeat);
-
+  bool fp32=tsa<float>(width,height,repeat);
   printf("\n");
-
   printf("TSA in float64\n");
-  tsa<double>(width, height, repeat);
-  return 0;
+  bool fp64=tsa<double>(width,height,repeat);
+  return fp32 && fp64 ? 0 : 1;
 }
+#endif
