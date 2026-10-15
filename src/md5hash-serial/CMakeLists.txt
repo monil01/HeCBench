@@ -1,8 +1,8 @@
-# md5hash-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME md5hash
-    MODEL omp
-    SOURCES MD5Hash.cpp
-    CATEGORIES cryptography
-)
+cmake_minimum_required(VERSION 3.10)
+project(md5hash_serial LANGUAGES CXX)
+add_executable(main main.cpp MD5Hash.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp MD5Hash.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME md5hash-exact-math COMMAND accuracy)
