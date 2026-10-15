@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME lombscargle
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES signal-processing
-)
+cmake_minimum_required(VERSION 3.16)
+project(lombscargle_serial LANGUAGES CXX)
+add_executable(lombscargle-serial main.cpp kernel.cpp observe.cpp)
+add_executable(lombscargle-serial-check check.cpp source_cpu.cpp kernel.cpp)
+foreach(target lombscargle-serial lombscargle-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off -Wno-unknown-pragmas)
+endforeach()
+enable_testing()
+add_test(NAME lombscargle-bounded COMMAND lombscargle-serial-check)
