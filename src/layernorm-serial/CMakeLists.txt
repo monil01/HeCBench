@@ -1,6 +1,11 @@
-add_hecbench_benchmark(
-    NAME layernorm
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES neural-network
-)
+cmake_minimum_required(VERSION 3.10)
+project(layernorm_serial LANGUAGES CXX)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+add_executable(main main.cpp kernel.cpp reference.cpp common.cpp capture.cpp)
+add_executable(accuracy accuracy.cpp kernel.cpp reference.cpp common.cpp)
+foreach(target main accuracy)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -fno-lto)
+endforeach()
+enable_testing()
+add_test(NAME layernorm-fixtures COMMAND accuracy --fixtures)

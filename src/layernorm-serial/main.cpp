@@ -4,72 +4,43 @@ Kernels for layernorm forward pass.
 
 #include "common.h"
 #include "reference.h"
-
-void layernorm_forward_kernel(float*__restrict out,
-                              float*__restrict mean,
-                              float*__restrict rstd,
-                              const float*__restrict inp,
-                              const float*__restrict weight,
-                              const float*__restrict bias,
-                              int B, int T, int C,
-                              int block_size)
-{
-    for (int b = 0; b < B; b++) {
-        for (int t = 0; t < T; t++) {
-            // seek to the input position inp[b,t,:]
-            const float* x = inp + b * T * C + t * C;
-            // calculate the mean
-            float m = 0.0f;
-            for (int i = 0; i < C; i++) {
-                m += x[i];
-            }
-            m = m/C;
-            // calculate the variance (without any bias correction)
-            float v = 0.0f;
-            for (int i = 0; i < C; i++) {
-                float xshift = x[i] - m;
-                v += xshift * xshift;
-            }
-            v = v/C;
-            // calculate the rstd
-            float s = 1.0f / sqrtf(v + 1e-5f);
-            // seek to the output position in out[b,t,:]
-            float* out_bt = out + b * T * C + t * C;
-            for (int i = 0; i < C; i++) {
-                float n = (s * (x[i] - m)); // normalized output
-                float o = n * weight[i] + bias[i]; // scale and shift it
-                out_bt[i] = o; // write
-            }
-            // cache the mean and rstd for the backward pass later
-            mean[b * T + t] = m;
-            rstd[b * T + t] = s;
-        }
-    }
+#include "kernel.h"
+#include "capture.h"
+#include <vector>
+#include <cerrno>
+#include <climits>
+#include <stdexcept>
+static int positive(const char*s){char*e;errno=0;long n=strtol(s,&e,10);
+  if(errno||e==s||*e||n<1||n>INT_MAX)throw std::invalid_argument("Expected positive int");
+  return n;
 }
 
-
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
 
   if (argc != 5) {
     printf("Usage: %s <batch size> <sequence length> <channel length> <repeat>\n", argv[0]);
     return 1;
   }
-  const size_t B = atoi(argv[1]);
-  const size_t T = atoi(argv[2]);
-  const size_t C = atoi(argv[3]);
-  const int repeat = atoi(argv[4]);
+  const size_t B = positive(argv[1]);
+  const size_t T = positive(argv[2]);
+  const size_t C = positive(argv[3]);
+  const int repeat = positive(argv[4]);
+  if(B>size_t(INT_MAX)/T||B*T>size_t(INT_MAX)/C)throw std::invalid_argument("Original int index range exceeded");
 
   // create host memory of random numbers
   srand(0);
-  float* out = (float*)malloc(B * T * C * sizeof(float));
-  float* d_out = (float*)malloc(B * T * C * sizeof(float));
-  float* mean = (float*)malloc(B * T * sizeof(float));
-  float* d_mean = (float*)malloc(B * T * sizeof(float));
-  float* rstd = (float*)malloc(B * T * sizeof(float));
-  float* d_rstd = (float*)malloc(B * T * sizeof(float));
-  float* inp = make_random_float(B * T * C);
-  float* weight = make_random_float(C);
-  float* bias = make_random_float(C);
+  std::vector<float> out_storage(B * T * C);float* out=out_storage.data();
+  std::vector<float> d_out_storage(B * T * C);float* d_out=d_out_storage.data();
+  std::vector<float> mean_storage(B * T);float* mean=mean_storage.data();
+  std::vector<float> d_mean_storage(B * T);float* d_mean=d_mean_storage.data();
+  std::vector<float> rstd_storage(B * T);float* rstd=rstd_storage.data();
+  std::vector<float> d_rstd_storage(B * T);float* d_rstd=d_rstd_storage.data();
+  std::vector<float> inp_storage(B * T * C);float* inp=inp_storage.data();
+  make_random_float(inp,B * T * C);
+  std::vector<float> weight_storage(C);float* weight=weight_storage.data();
+  make_random_float(weight,C);
+  std::vector<float> bias_storage(C);float* bias=bias_storage.data();
+  make_random_float(bias,C);
 
   // move to GPU
   {
@@ -87,6 +58,7 @@ int main(int argc, char **argv) {
         validate_result(d_out, out, "out", B * T * C, 1e-5f);
         validate_result(d_mean, mean, "mean", B * T, 1e-5f);
         validate_result(d_rstd, rstd, "rstd", B * T, 1e-5f);
+        capture_layernorm(0,block_size,repeat,B,T,C,inp,weight,bias,out,mean,rstd,d_out,d_mean,d_rstd);
     }
 
     printf("All results match. Starting benchmarks.\n\n");
@@ -102,6 +74,7 @@ int main(int argc, char **argv) {
 
         auto stop = std::chrono::high_resolution_clock::now();
         std::chrono::duration<float, std::milli> duration = stop - start;
+        capture_layernorm(1,block_size,repeat,B,T,C,inp,weight,bias,out,mean,rstd,d_out,d_mean,d_rstd);
         float elapsed_time = duration.count();
         elapsed_time = elapsed_time / repeat;
 
@@ -114,16 +87,5 @@ int main(int argc, char **argv) {
     }
   }
 
-  // free memory
-  free(out);
-  free(d_out);
-  free(mean);
-  free(d_mean);
-  free(rstd);
-  free(d_rstd);
-  free(inp);
-  free(weight);
-  free(bias);
-
   return 0;
-}
+}catch(const std::exception&e){fprintf(stderr,"LayerNorm error: %s\n",e.what());return 1;}
