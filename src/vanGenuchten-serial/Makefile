@@ -4,7 +4,7 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source = main.cpp
+source = main.cpp kernel.cpp state_io.cpp
 obj = $(source:.cpp=.o)
 
 CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../vanGenuchten-cuda
@@ -24,11 +24,17 @@ $(program): $(obj)
 
 all: $(program)
 
-%.o: %.cpp ../vanGenuchten-cuda/reference.h
+%.o: %.cpp ../vanGenuchten-cuda/reference.h kernel.h constants.h state_io.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 64 64 64 10
+	$(LAUNCHER) ./$(program) 256 256 256 1000
+
+accuracy: accuracy.cpp kernel.cpp state_io.cpp kernel.h constants.h state_io.h
+	$(CC) $(CFLAGS) accuracy.cpp kernel.cpp state_io.cpp -o $@ $(LDFLAGS)
+
+check: accuracy
+	./accuracy --fixtures

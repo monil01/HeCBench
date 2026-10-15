@@ -1,6 +1,12 @@
-add_hecbench_benchmark(
-    NAME vanGenuchten
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(vanGenuchten_serial LANGUAGES CXX)
+endif()
+add_executable(vanGenuchten-serial main.cpp kernel.cpp state_io.cpp)
+target_compile_features(vanGenuchten-serial PRIVATE cxx_std_17)
+target_include_directories(vanGenuchten-serial PRIVATE ../vanGenuchten-cuda)
+add_executable(vanGenuchten-accuracy accuracy.cpp kernel.cpp state_io.cpp)
+target_compile_features(vanGenuchten-accuracy PRIVATE cxx_std_17)
+target_include_directories(vanGenuchten-accuracy PRIVATE ../vanGenuchten-cuda)
+include(CTest)
+add_test(NAME vanGenuchten-fixtures COMMAND vanGenuchten-accuracy --fixtures)
