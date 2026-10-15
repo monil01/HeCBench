@@ -11,7 +11,7 @@ program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../debayer-sycl -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp util.h image.h kernel.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c

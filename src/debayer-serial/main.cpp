@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <chrono>
+#include <cerrno>
+#include <climits>
 #include "util.h"
 #include "image.h"
 #include "kernel.h"
@@ -13,9 +15,23 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  const int width = atoi(argv[1]);
-  const int height = atoi(argv[2]);
-  const int repeat = atoi(argv[3]);
+  long values[3];
+  for (int i = 0; i < 3; ++i) {
+    char *end;
+    errno = 0;
+    values[i] = strtol(argv[i + 1], &end, 10);
+    if (errno || !argv[i + 1][0] || *end || values[i] <= 0 || values[i] > INT_MAX) {
+      fprintf(stderr, "Arguments must be positive integers no larger than INT_MAX.\n");
+      return 1;
+    }
+  }
+  const int width = values[0];
+  const int height = values[1];
+  const int repeat = values[2];
+  if (width < 3 || height < 3 || (size_t)width * height > INT_MAX / 4) {
+    fprintf(stderr, "Dimensions must be at least three, with at most INT_MAX/4 pixels.\n");
+    return 1;
+  }
 
   const int input_image_pitch = width;
   const int output_image_pitch = width * 4;
@@ -25,6 +41,11 @@ int main(int argc, char* argv[])
 
   uchar *input = (uchar*) malloc (input_image_size);
   uchar *output = (uchar*) malloc (output_image_size);
+  if (!input || !output) {
+    fprintf(stderr, "Host allocation failed.\n");
+    free(input); free(output);
+    return 1;
+  }
 
   // RGGB, GRBG, GBRG, BGGR
   const int bayer_pattern = RGGB;
@@ -60,6 +81,19 @@ int main(int argc, char* argv[])
   long sum = 0;
   for (int i = 0; i < numPix; i++) sum += output[i];
   printf("Checksum: %ld\n", sum);
+
+  // Optional validation capture is outside the original timed region.
+  const char *capture = getenv("DEBAYER_OUTPUT");
+  if (capture) {
+    FILE *file = fopen(capture, "wb");
+    bool ok = file && fwrite(output, 1, output_image_size, file) == (size_t)output_image_size;
+    if (file && fclose(file) != 0) ok = false;
+    if (!ok) {
+      fprintf(stderr, "Output capture failed.\n");
+      free(input); free(output);
+      return 1;
+    }
+  }
 
   free(input);
   free(output);

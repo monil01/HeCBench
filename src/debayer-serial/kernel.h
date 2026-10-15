@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 void malvar_he_cutler_demosaic (
   const uint teamX,
   const uint teamY,
@@ -10,19 +9,14 @@ void malvar_he_cutler_demosaic (
   const uint output_image_pitch, 
   const int bayer_pattern )
 {
-  {
+  for (uint tile_row_block = 0; tile_row_block < teamY; ++tile_row_block) {
+  for (uint tile_col_block = 0; tile_col_block < teamX; ++tile_col_block) {
   LDSPixelT apron[apron_rows * apron_cols];
-  {
   const uint tile_col_blocksize = tile_cols;
   const uint tile_row_blocksize = tile_rows;
-  const uint tile_col_block = omp_get_team_num() % teamX;
-  const uint tile_row_block = omp_get_team_num() / teamX;
-  const uint tile_col = omp_get_thread_num() % tile_cols;
-  const uint tile_row = omp_get_thread_num() / tile_cols;
-  const uint g_c = tile_col_blocksize * tile_col_block + tile_col;
-  const uint g_r = tile_row_blocksize * tile_row_block + tile_row;
-  const bool valid_pixel_task = (g_r < height) & (g_c < width);
-
+  // Complete all source apron-loading lanes before any lane reads the apron.
+  for (uint tile_row = 0; tile_row < tile_rows; ++tile_row) {
+  for (uint tile_col = 0; tile_col < tile_cols; ++tile_col) {
   const uint tile_flat_id = tile_row * tile_cols + tile_col;
   for(uint apron_fill_task_id = tile_flat_id; apron_fill_task_id < n_apron_fill_tasks; apron_fill_task_id += n_tile_pixels){
     const uint apron_read_row = apron_fill_task_id / apron_cols;
@@ -30,10 +24,19 @@ void malvar_he_cutler_demosaic (
     const int ag_c = ((int)(apron_read_col + tile_col_block * tile_col_blocksize)) - shalf_ksize;
     const int ag_r = ((int)(apron_read_row + tile_row_block * tile_row_blocksize)) - shalf_ksize;
 
-    apron[apron_read_row * apron_cols + apron_read_col] = tex2D_at(PixelT, input_image, ag_r, ag_c);
+    // Extra lanes of a partial tile can load beyond every valid neighborhood.
+    // Their values are unused; do not perform the source's invalid reflection.
+    apron[apron_read_row * apron_cols + apron_read_col] =
+      (ag_c > (int)width + 1 || ag_r > (int)height + 1) ? 0 :
+      tex2D_at(PixelT, input_image, ag_r, ag_c);
   }
-
-
+  }
+  }
+  for (uint tile_row = 0; tile_row < tile_rows; ++tile_row) {
+  for (uint tile_col = 0; tile_col < tile_cols; ++tile_col) {
+  const uint g_c = tile_col_blocksize * tile_col_block + tile_col;
+  const uint g_r = tile_row_blocksize * tile_row_block + tile_row;
+  const bool valid_pixel_task = (g_r < height) & (g_c < width);
   //valid tasks read from [half_ksize, (tile_rows|tile_cols) + kernel_size - 1)
   const uint a_c = tile_col + half_ksize;
   const uint a_r = tile_row + half_ksize;
@@ -125,8 +128,10 @@ void malvar_he_cutler_demosaic (
   const RGBPixelBaseT G = output_pixel_cast(Fij * is_green_pixel + G_at_red_or_blue * (!is_green_pixel));
 
   if(valid_pixel_task){
-    RGBPixelT output;
 #if OUTPUT_CHANNELS == 3 || OUTPUT_CHANNELS == 4
+    // Write scalar channels; leave uchar3's alignment byte at the caller's
+    // initialized value instead of copying indeterminate struct padding.
+    RGBPixelT &output = pixel_at(RGBPixelT, output_image, g_r, g_c);
     output.x = R;
     output.y = G;
     output.z = B;
@@ -136,7 +141,8 @@ void malvar_he_cutler_demosaic (
 #else
 #error "Unsupported number of output channels"
 #endif
-    pixel_at(RGBPixelT, output_image, g_r, g_c) = output;
+  }
+  }
   }
   }
   }
