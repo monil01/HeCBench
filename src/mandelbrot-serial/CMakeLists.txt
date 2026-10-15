@@ -1,1 +1,6 @@
-add_executable(mandelbrot-serial main.cpp)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(mandelbrot_serial LANGUAGES CXX)
+endif()
+add_executable(mandelbrot-serial main.cpp mandel.cpp observer.cpp state_io.cpp)
+target_compile_features(mandelbrot-serial PRIVATE cxx_std_17)

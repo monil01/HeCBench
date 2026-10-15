@@ -4,8 +4,8 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp mandel.cpp observer.cpp state_io.cpp
+obj     = $(source:.cpp=.o)
 
 CXXFLAGS := $(EXTRA_CXXFLAGS) -std=c++17 -Wall -Wextra
 LDFLAGS  :=
@@ -20,11 +20,11 @@ endif
 $(program): $(obj)
 	$(CXX) $(CXXFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp mandel.hpp util.hpp state_io.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
 	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 5
+	$(LAUNCHER) ./$(program) 1000
