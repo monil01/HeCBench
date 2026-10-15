@@ -1,4 +1,9 @@
-#include "omp_serial_stub.h"
+#include "kernels.h"
+#include <cerrno>
+#include <climits>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 /*
 GFC code: A GPU-based compressor for arrays of double-precision
 floating-point values.
@@ -45,148 +50,35 @@ Using GPUs, pp. 7:1-7:7. March 2011.
 #include <assert.h>
 #include <chrono>
 
-#define ull unsigned long long
 #define MAX (64*1024*1024)
 #define WARPSIZE 32
 #define min(a,b) (a) < (b) ? (a) : (b)
 
 
-/* a simple impl. of clzll */
-inline int clzll(ull num) {
-  int count = 0;
-  while(!(num & 0x1000000000000000ULL)) {
-    count++;
-    num <<= 1;
-  }
-  return count;
-}
-
-/*
-This is the GPU compression kernel, which should be launched using the block count
-and warps/block:
-
-Inputs
-------
-dimensionalityd: dimensionality of trace (from cmd line)
-cbufd: ptr to the uncompressed data
-cutd: ptr to array of chunk boundaries
-
-Output
-------
-The compressed data, in dbufd 
-Compressed chunk offsets for offset table, in offd
-*/
-
-void CompressionKernel(
-  const int nTeams,
-  const int nThreads,
-  const int dimensionalityd,
-  const ull *__restrict cbufd,
-  char *__restrict dbufd,
-  const int *__restrict cutd,
-  int *__restrict offd)
-{
-  {
-    int ibufs[32 * (3 * WARPSIZE / 2)]; // shared space for prefix sum
-    {
-      int offset, code, bcount, tmp, off, beg, end, lane, warp, iindex, lastidx, start, term;
-      ull diff, prev;
-      int lid = omp_get_thread_num();
-
-      // index within this warp
-      lane = lid & 31;
-      // index within shared prefix sum array
-      iindex = lid / WARPSIZE * (3 * WARPSIZE / 2) + lane;
-      ibufs[iindex] = 0;
-      iindex += WARPSIZE / 2;
-      lastidx = (lid / WARPSIZE + 1) * (3 * WARPSIZE / 2) - 1;
-      // warp id
-      warp = (lid + omp_get_team_num() * nThreads) / WARPSIZE;
-      // prediction index within previous subchunk
-      offset = WARPSIZE - (dimensionalityd - lane % dimensionalityd) - lane;
-
-      // determine start and end of chunk to compress
-      start = 0;
-      if (warp > 0) start = cutd[warp-1];
-      term = cutd[warp];
-      off = ((start+1)/2*17);
-
-      prev = 0;
-      for (int i = start + lane; i < term; i += WARPSIZE) {
-        // calculate delta between value to compress and prediction
-        // and negate if negative
-        if (cbufd[i] >= prev) 
-          diff = cbufd[i] - prev;
-        else
-          diff = prev - cbufd[i];
-
-        // count leading zeros in positive delta
-        bcount = 8 - (clzll(diff) >> 3);
-        if (bcount == 2) bcount = 3; // encode 6 lead-zero bytes as 5
-
-        // prefix sum to determine start positions of non-zero delta bytes
-        ibufs[iindex] = bcount;
-        ibufs[iindex] += ibufs[iindex-1];
-        ibufs[iindex] += ibufs[iindex-2];
-        ibufs[iindex] += ibufs[iindex-4];
-        ibufs[iindex] += ibufs[iindex-8];
-        ibufs[iindex] += ibufs[iindex-16];
-
-        // write out non-zero bytes of delta to compressed buffer
-        beg = off + (WARPSIZE/2) + ibufs[iindex-1];
-        end = beg + bcount;
-        for (; beg < end; beg++) {
-          dbufd[beg] = diff;
-          diff >>= 8;
-        }
-
-        if (bcount >= 3) bcount--; // adjust byte count for the dropped encoding
-        tmp = ibufs[lastidx];
-        code |= bcount;
-        ibufs[iindex] = code;
-
-        // write out half-bytes of sign and leading-zero-byte count (every other thread
-        // writes its half-byte and neighbor's half-byte)
-        if ((lane & 1) != 0) {
-          dbufd[off + (lane >> 1)] = ibufs[iindex-1] | (code << 4);
-        }
-        off += tmp + (WARPSIZE/2);
-
-        // save prediction value from this subchunk (based on provided dimensionality)
-        // for use in next subchunk
-        prev = cbufd[i + offset];
-      }
-
-      // save final value of off, which is total bytes of compressed output for this chunk
-      if (lane == 31) offd[warp] = off;
-    }
-  }
-}
-
-/************************************************************************************/
-
-static void Compress(int blocks, int warpsperblock, int repeat, int dimensionality)
+static bool Compress(int blocks, int warpsperblock, int repeat, int dimensionality)
 {
   // generate a test file with fixed values
   FILE *fp = fopen("input.bin", "wb");
   if (fp == NULL) {
     fprintf(stderr, "Failed to open input file input.bin for write.\n");
+    return false;
   }
   for (int i = 0; i < MAX; i++) {
     double t = i;
-    fwrite(&t, 8, 1, fp);
+    if(fwrite(&t,8,1,fp)!=1) {fclose(fp);return false;}
   }
-  fclose(fp);
+  if(fclose(fp)!=0)return false;
 
   fp = fopen("input.bin", "rb");
   if (fp == NULL) {
     fprintf(stderr, "Failed to open input file input.bin for read.\n");
+    return false;
   }
 
   // allocate CPU buffers
   ull *cbuf = (ull *)malloc(sizeof(ull) * MAX); // uncompressed data
   if (cbuf == NULL) {
-    fprintf(stderr, "cannot allocate cbuf\n");
+    fprintf(stderr, "cannot allocate cbuf\n");fclose(fp);return false;
   }
 
   int doubles = fread(cbuf, 8, MAX, fp);
@@ -194,7 +86,7 @@ static void Compress(int blocks, int warpsperblock, int repeat, int dimensionali
     fprintf(stderr, "Error in reading input.bin. Exit\n");
     if (cbuf != NULL) free(cbuf);
     fclose(fp);
-    return ;
+    return false;
   }
   fclose(fp);
 
@@ -202,15 +94,15 @@ static void Compress(int blocks, int warpsperblock, int repeat, int dimensionali
 
   char *dbuf = (char *)malloc(sizeof(char) * ((MAX+1)/2*17)); // compressed data
   if (dbuf == NULL) {
-    fprintf(stderr, "cannot allocate dbuf\n");
+    fprintf(stderr, "cannot allocate dbuf\n");free(cbuf);return false;
   }
   int *cut = (int *)malloc(sizeof(int) * num_warps); // chunk boundaries
   if (cut == NULL) {
-    fprintf(stderr, "cannot allocate cut\n");
+    fprintf(stderr, "cannot allocate cut\n");free(cbuf);free(dbuf);return false;
   }
   int *off = (int *)malloc(sizeof(int) * num_warps); // offset table
   if (off == NULL) {
-    fprintf(stderr, "cannot allocate off\n");
+    fprintf(stderr, "cannot allocate off\n");free(cbuf);free(dbuf);free(cut);return false;
   }
 
   // calculate required padding for last chunk
@@ -259,25 +151,27 @@ static void Compress(int blocks, int warpsperblock, int repeat, int dimensionali
     fp = fopen("output.bin", "wb");
     if (fp == NULL) {
       fprintf(stderr, "Failed to open output file output.bin.\n");
+      free(cbuf);free(dbuf);free(cut);free(off);return false;
     }
 
     int num;
+    bool write_ok=true;
     int doublecnt = doubles-padding;
     num = fwrite(&blocks, 1, 1, fp);
-    assert(1 == num);
+    if(num!=1)write_ok=false;
     num = fwrite(&warpsperblock, 1, 1, fp);
-    assert(1 == num);
+    if(num!=1)write_ok=false;
     num = fwrite(&dimensionality, 1, 1, fp);
-    assert(1 == num);
+    if(num!=1)write_ok=false;
     num = fwrite(&doublecnt, 4, 1, fp);
-    assert(1 == num);
+    if(num!=1)write_ok=false;
     // output offset table
     for(int i = 0; i < num_warps; i++) {
       int start = 0;
       if(i > 0) start = cut[i-1];
       off[i] -= ((start+1)/2*17);
       num = fwrite(&off[i], 4, 1, fp); // chunk's compressed size in bytes
-      assert(1 == num);
+      if(num!=1)write_ok=false;
     }
     // output compressed data by chunk
     for(int i = 0; i < num_warps; i++) {
@@ -286,18 +180,26 @@ static void Compress(int blocks, int warpsperblock, int repeat, int dimensionali
       offset = ((start+1)/2*17);
       // transfer compressed data back to CPU by chunk
       num = fwrite(&dbuf[offset], 1, off[i], fp);
-      assert(off[i] == num);
+      if(off[i]!=num)write_ok=false;
     }
-    fclose(fp);
-    
+    if(fclose(fp)!=0)write_ok=false;
+    if(!write_ok) {
+      fprintf(stderr,"Compressed output write failed\n");
+      free(cbuf);free(dbuf);free(cut);free(off);return false;
+    }
+
     // compression ratio
     fp = fopen("input.bin", "rb");
+    if(!fp) {free(cbuf);free(dbuf);free(cut);free(off);return false;}
     fseek (fp, 0, SEEK_END);
     long input_size = ftell (fp);
+    fclose(fp);
 
     fp = fopen("output.bin", "rb");
+    if(!fp) {free(cbuf);free(dbuf);free(cut);free(off);return false;}
     fseek (fp, 0, SEEK_END);
     long output_size = ftell (fp);
+    fclose(fp);
 
     fprintf(stderr, "Compression ratio = %lf\n", 1.0 * input_size / output_size);
 
@@ -306,6 +208,7 @@ static void Compress(int blocks, int warpsperblock, int repeat, int dimensionali
     free(cut);
     free(off);
   }
+  return true;
 }
 
 /************************************************************************************/
@@ -318,6 +221,11 @@ static void VerifySystemParameters()
 
   int val = 1;
   assert(1 == *((char *)&val));
+  if(sizeof(int)!=4 || sizeof(ull)!=8 || sizeof(double)!=8 ||
+      !std::numeric_limits<double>::is_iec559 || *((char *)&val)!=1) {
+    fprintf(stderr,"GFC format requires little-endian32-bit int/64-bit IEEE double\n");
+    exit(1);
+  }
    
   if ((WARPSIZE <= 0) || ((WARPSIZE & (WARPSIZE-1)) != 0)) {
     fprintf(stderr, "Warp size must be greater than zero and a power of two\n");
@@ -327,39 +235,24 @@ static void VerifySystemParameters()
 
 /************************************************************************************/
 
-int main(int argc, char *argv[])
-{
-  fprintf(stderr, "GPU FP Compressor v2.2\n");
-  fprintf(stderr, "Copyright 2011-2020 Texas State University\n");
-
+static bool positive(const char *text,int *out) {
+  if(!*text)return false;
+  for(const char *p=text;*p;++p)if(*p<'0'||*p>'9')return false;
+  errno=0;char *end;long v=strtol(text,&end,10);
+  if(errno||*end||v<1||v>INT_MAX)return false;
+  *out=(int)v;return true;
+}
+int main(int argc,char *argv[]) {
+  fprintf(stderr,"Serial FP Compressor v2.2\n");
+  fprintf(stderr,"Copyright 2011-2020 Texas State University\n");
   VerifySystemParameters();
-
-  int blocks, warpsperblock, dimensionality;
-  int repeat;
-
-  if((4 == argc) || (5 == argc)) { /* compress */
-    blocks = atoi(argv[1]);
-    assert((0 < blocks) && (blocks < 256));
-
-    warpsperblock = atoi(argv[2]);
-    assert((0 < warpsperblock) && (warpsperblock < 256));
-
-    repeat = atoi(argv[3]);
-
-    if(4 == argc) {
-      dimensionality = 1;
-    } else {
-      dimensionality = atoi(argv[4]);
-    }
-    assert((0 < dimensionality) && (dimensionality <= WARPSIZE));
-
-    Compress(blocks, warpsperblock, repeat, dimensionality);
+  int blocks,warps,repeat,dimensionality=1;
+  if((argc!=4 && argc!=5) || !positive(argv[1],&blocks) ||
+      !positive(argv[2],&warps) || !positive(argv[3],&repeat) ||
+      (argc==5 && !positive(argv[4],&dimensionality)) ||
+      blocks>255 || warps>32 || dimensionality>32) {
+    fprintf(stderr,"usage: %s <blocks1..255> <warps/block1..32> <repeat> [dimensionality1..32]\n",argv[0]);
+    return 1;
   }
-  else {
-    fprintf(stderr, "usage:\n");
-    fprintf(stderr, "compress: %s <blocks> <warps/block> <repeat> <dimensionality>\n", argv[0]);
-    fprintf(stderr, "\ninput.bin is generated by the program and the compressed output file is output.bin.\n");
-  }
-
-  return 0;
+  return Compress(blocks,warps,repeat,dimensionality)?0:1;
 }

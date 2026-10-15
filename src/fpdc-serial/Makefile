@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernels.cpp
+obj     = main.o kernels.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,14 +25,20 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernels.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj) accuracy
+
+accuracy: accuracy.cpp oracle.h kernels.cpp kernels.h
+	$(CC) $(CFLAGS) accuracy.cpp kernels.cpp -o $@
+
+check: accuracy
+	./accuracy
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 255 8 100 2
