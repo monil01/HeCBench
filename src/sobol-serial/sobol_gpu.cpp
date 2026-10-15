@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 /*
 * Portions Copyright (c) 1993-2015 NVIDIA Corporation.  All rights reserved.
 * Please refer to the NVIDIA end user license agreement (EULA) associated
@@ -86,8 +85,6 @@ double sobolGPU(int repeat, int n_vectors, int n_dimensions,
     for (dimGrid_x = 1 ; dimGrid_x < targetDimGridX ; dimGrid_x *= 2);
 
     // Fix the number of threads
-    size_t numTeam =  dimGrid_x * dimGrid_y;
-
     auto start = std::chrono::steady_clock::now();
 
     // Execute GPU kernel

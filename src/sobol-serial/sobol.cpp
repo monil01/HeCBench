@@ -33,12 +33,43 @@
 
 #include <iostream>
 #include <stdexcept>
+#include <cstdlib>
+#include <cerrno>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
 #include <math.h>
 #include "sobol.h"
 #include "sobol_gold.h"
 #include "sobol_gpu.h"
 
 #define L1ERROR_TOLERANCE (1e-6)
+
+static bool positive(const char *text, int *value) {
+    if (!*text) return false;
+    for (const char *p=text; *p; ++p) if (*p<'0' || *p>'9') return false;
+    errno=0; char *end=nullptr; long v=strtol(text,&end,10);
+    if (errno || *end || v<1 || v>INT_MAX) return false;
+    *value=(int)v; return true;
+}
+
+static bool save_state(int vectors,int dimensions,int repeat,const unsigned *directions,
+                       const float *output,const float *gold) {
+    const char *path=std::getenv("SOBOL_STATE_FILE");
+    if (!path || !*path) return true;
+    FILE *f=std::fopen(path,"wb");
+    if (!f) { std::perror(path); return false; }
+    const uint32_t header[8]={0x534f4231,1,(uint32_t)vectors,(uint32_t)dimensions,
+                             (uint32_t)repeat,4,32,0};
+    size_t count=(size_t)vectors*dimensions, ndir=(size_t)dimensions*32;
+    bool ok=std::fwrite(header,sizeof(header),1,f)==1;
+    ok=(std::fwrite(directions,sizeof(unsigned),ndir,f)==ndir) && ok;
+    ok=(std::fwrite(output,sizeof(float),count,f)==count) && ok;
+    ok=(std::fwrite(gold,sizeof(float),count,f)==count) && ok;
+    ok=(std::fclose(f)==0) && ok;
+    if (!ok) std::fprintf(stderr,"Snapshot write failed\n");
+    return ok;
+}
 
 void printHelp(int argc, char *argv[])
 {
@@ -65,13 +96,13 @@ int main(int argc, char *argv[])
       return 1;
     }
     // We will generate n_vectors vectors of n_dimensions numbers
-    int n_vectors = atoi(argv[1]);
-    int n_dimensions = atoi(argv[2]);
-    int repeat = atoi(argv[3]); //100;
-    // Serial does the whole GPU grid on one CPU thread; cap repeat so
-    // verification finishes within the CI timeout. Correctness only needs
-    // one pass.
-    if (repeat > 1) repeat = 1;
+    int n_vectors,n_dimensions,repeat;
+    if (!positive(argv[1],&n_vectors) || !positive(argv[2],&n_dimensions) ||
+        !positive(argv[3],&repeat) || n_dimensions>10200 ||
+        (uint64_t)n_vectors*n_dimensions>INT_MAX) {
+        std::cerr << "Invalid positive dimensions/repeats or source indexing limit\n";
+        return 1;
+    }
 
     // Allocate memory for the arrays
     std::cout << "Allocating CPU memory..." << std::endl;
@@ -89,14 +120,15 @@ int main(int argc, char *argv[])
     {
         std::cerr << "Caught exception: " << e.what() << std::endl;
         std::cerr << "Unable to allocate CPU memory (try running with fewer vectors/dimensions)" << std::endl;
-        exit(EXIT_FAILURE);
+        delete[] h_directions; delete[] h_outputCPU; delete[] h_outputGPU;
+        return EXIT_FAILURE;
     }
 
     // Initialize the direction numbers (done on the host)
     std::cout << "Initializing direction numbers..." << std::endl;
     initSobolDirectionVectors(n_dimensions, h_directions);
 
-    std::cout << "Executing QRNG on GPU..." << std::endl;
+    std::cout << "Executing serial QRNG..." << std::endl;
 
     {
       double ktime = sobolGPU(repeat, n_vectors, n_dimensions, h_directions, h_outputGPU);
@@ -162,11 +194,12 @@ int main(int argc, char *argv[])
         }
     }
 
+    bool saved=save_state(n_vectors,n_dimensions,repeat,h_directions,h_outputGPU,h_outputCPU);
     // Cleanup and terminate
     std::cout << "Shutting down..." << std::endl;
-    delete h_directions;
-    delete h_outputCPU;
-    delete h_outputGPU;
+    delete[] h_directions;
+    delete[] h_outputCPU;
+    delete[] h_outputGPU;
 
     // Check pass/fail using L1 error
     if (l1error < L1ERROR_TOLERANCE)
@@ -174,5 +207,5 @@ int main(int argc, char *argv[])
     else 
       std::cout << "FAIL" << std::endl;
 
-    return 0;
+    return saved ? 0 : 1;
 }

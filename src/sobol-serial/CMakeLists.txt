@@ -1,8 +1,8 @@
-# sobol-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME sobol
-    MODEL omp
-    SOURCES sobol.cpp sobol_gold.cpp sobol_gpu.cpp sobol_primitives.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(sobol_serial LANGUAGES CXX)
+add_executable(main sobol.cpp sobol_gold.cpp sobol_gpu.cpp sobol_primitives.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp sobol_gpu.cpp sobol_gold.cpp sobol_primitives.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME accuracy COMMAND accuracy)
