@@ -1,1 +1,5 @@
-add_executable(convolution1D-serial main.cpp)
+cmake_minimum_required(VERSION 3.10)
+project(convolution1D_serial LANGUAGES CXX)
+add_executable(convolution1D-serial main.cpp kernels.cpp capture.cpp)
+target_compile_features(convolution1D-serial PRIVATE cxx_std_17)
+target_compile_options(convolution1D-serial PRIVATE -Wall -Wextra -ffp-contract=off)

@@ -1,132 +1,167 @@
-#include <chrono>
-#include <cmath>
-#include <cstdint>
+/*
+  Reference: Chapter 7, Programming massively parallel processors,
+  A hands-on approach (D. Kirk and W. Hwu).
+  Restored literal source driver/basic + faithful tiled OMP scalarization.
+*/
+#include <cassert>
 #include <cstdio>
 #include <cstdlib>
-#include <vector>
+#include <cstdint>
+#include <cmath>
+#include <chrono>
+#include <climits>
+#include <cerrno>
+#include <new>
+#include <stdexcept>
+#include "kernels.h"
+#include "source_cpu.h"
+#include "capture.h"
 
-#define MAX_MASK_WIDTH 10
-#define MAX_BLOCK_SIZE 1024
-
-template <typename T>
-static void conv1d_serial(const std::vector<T>& in,
-                          std::vector<T>& out,
-                          const T* mask,
-                          int input_width,
-                          int mask_width)
-{
-  for (int i = 0; i < input_width; ++i) {
-    T s = 0;
-    int start = i - mask_width / 2;
-    for (int j = 0; j < mask_width; ++j) {
-      if (start + j >= 0 && start + j < input_width) {
-        s += in[start + j] * mask[j];
-      }
-    }
-    out[i] = s;
-  }
+static int positive(const char* text) {
+  errno = 0; char* end = nullptr;
+  long n = std::strtol(text, &end, 10);
+  if (errno || !*text || *end || n <= 0 || n > INT_MAX)
+    throw std::invalid_argument("positive integer <= INT_MAX required");
+  return static_cast<int>(n);
 }
-
 template <typename T>
-static bool reference(const std::vector<T>& in,
-                      const std::vector<T>& out,
-                      const T* mask,
-                      int input_width,
-                      int mask_width)
+void conv1D(const int input_width, const int mask_width, const int repeat)
 {
-  for (int i = 0; i < input_width; ++i) {
-    T s = 0;
-    int start = i - mask_width / 2;
-    for (int j = 0; j < mask_width; ++j) {
-      if (start + j >= 0 && start + j < input_width) {
-        s += in[start + j] * mask[j];
-      }
-    }
-    if (std::fabs(static_cast<double>(s - out[i])) > 1e-3) {
-      return false;
-    }
-  }
-  return true;
-}
+  size_t size_bytes = input_width * sizeof(T);
 
-template <typename T>
-static double time_variant(const std::vector<T>& in,
-                           std::vector<T>& out,
-                           const T* mask,
-                           int input_width,
-                           int mask_width,
-                           int repeat)
-{
-  auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < repeat; ++i) {
-    conv1d_serial(in, out, mask, input_width, mask_width);
-  }
-  auto end = std::chrono::steady_clock::now();
-  auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  return (ns * 1e-3) / repeat;
-}
+  T *a, *b;
+  a = (T *)malloc(size_bytes); // input
+  b = (T *)malloc(size_bytes); // output
 
-template <typename T>
-static void conv1D(int input_width, int mask_width, int repeat)
-{
-  std::vector<T> a(input_width);
-  std::vector<T> b(input_width);
-  T h_mask[MAX_MASK_WIDTH];
+  if (!a || !b) {free(a); free(b); throw std::bad_alloc();}
+  T mask[MAX_MASK_WIDTH];
 
-  for (int i = 0; i < MAX_MASK_WIDTH; ++i) h_mask[i] = 1;
+  for (int i = 0; i < MAX_MASK_WIDTH; i++) mask[i] = 1;
 
   srand(123);
-  for (int i = 0; i < input_width; ++i) {
-    a[i] = static_cast<T>(rand() % 256);
+  for (int i = 0; i < input_width; i++) {
+    a[i] = rand() % 256;
   }
 
-  for (int bs = 64; bs <= MAX_BLOCK_SIZE; bs *= 2) {
-    double us = time_variant(a, b, h_mask, input_width, mask_width, repeat);
-    std::printf("Average kernel execution time of conv1d kernel (block size %d): %f (us)\n", bs, us);
-    std::printf("%s\n", reference(a, b, h_mask, input_width, mask_width) ? "PASS" : "FAIL");
+  {
+    const int kind = sizeof(T);
+    observe_input(std::getenv("CONV1D_CAPTURE"), a, kind, input_width, mask_width);
+    observe_mask(std::getenv("CONV1D_CAPTURE"), mask, kind, MAX_MASK_WIDTH, mask_width);
+    // conv1D basic
+    for (int bs = 64; bs <= MAX_BLOCK_SIZE; bs = bs * 2) {
+      unsigned long long before_calls = physical_calls[0];
+      auto start = std::chrono::steady_clock::now();
+      for (int i = 0; i < repeat; i++) {
+        switch(bs) {
+          case   64: {conv1d<T, 64>(mask, a, b, input_width, mask_width); break;}
+          case  128: {conv1d<T, 128>(mask, a, b, input_width, mask_width); break;}
+          case  256: {conv1d<T, 256>(mask, a, b, input_width, mask_width); break;}
+          case  512: {conv1d<T, 512>(mask, a, b, input_width, mask_width); break;}
+          case 1024: {conv1d<T, 1024>(mask, a, b, input_width, mask_width); break;}
+        }
+      }
+      auto end = std::chrono::steady_clock::now();
+      auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+      printf("Average kernel execution time of conv1d kernel: %f (us)\n",
+             (time * 1e-3f) / repeat);
+      unsigned long long completed = physical_calls[0] - before_calls;
+      if (completed != static_cast<unsigned long long>(repeat))
+        throw std::runtime_error("physical call count mismatch");
+      std::printf("physical family=0 block=%d calls=%llu\n", bs, completed);
+      reference(a, b, mask, input_width, mask_width);
+      observe_output(std::getenv("CONV1D_CAPTURE"), b, kind, input_width, mask_width, 0, bs, repeat);
+    }
+
+    // conv1D tiling
+    for (int bs = 64; bs <= MAX_BLOCK_SIZE; bs = bs * 2) {
+      unsigned long long before_calls = physical_calls[1];
+      auto start = std::chrono::steady_clock::now();
+      for (int i = 0; i < repeat; i++) {
+        switch(bs) {
+          case   64: {conv1d_tiled<T, 64>(mask, a, b, input_width, mask_width); break;}
+          case  128: {conv1d_tiled<T, 128>(mask, a, b, input_width, mask_width); break;}
+          case  256: {conv1d_tiled<T, 256>(mask, a, b, input_width, mask_width); break;}
+          case  512: {conv1d_tiled<T, 512>(mask, a, b, input_width, mask_width); break;}
+          case 1024: {conv1d_tiled<T, 1024>(mask, a, b, input_width, mask_width); break;}
+        }
+      }
+      auto end = std::chrono::steady_clock::now();
+      auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+      printf("Average kernel execution time of conv1d-tiled kernel: %f (us)\n",
+             (time * 1e-3f) / repeat);
+      unsigned long long completed = physical_calls[1] - before_calls;
+      if (completed != static_cast<unsigned long long>(repeat))
+        throw std::runtime_error("physical call count mismatch");
+      std::printf("physical family=1 block=%d calls=%llu\n", bs, completed);
+      reference(a, b, mask, input_width, mask_width);
+      observe_output(std::getenv("CONV1D_CAPTURE"), b, kind, input_width, mask_width, 1, bs, repeat);
+    }
+
+    // conv1D tiling and caching
+    for (int bs = 64; bs <= MAX_BLOCK_SIZE; bs = bs * 2) {
+      unsigned long long before_calls = physical_calls[2];
+      auto start = std::chrono::steady_clock::now();
+      for (int i = 0; i < repeat; i++) {
+        switch(bs) {
+          case   64: {conv1d_tiled_caching<T, 64>(mask, a, b, input_width, mask_width); break;}
+          case  128: {conv1d_tiled_caching<T, 128>(mask, a, b, input_width, mask_width); break;}
+          case  256: {conv1d_tiled_caching<T, 256>(mask, a, b, input_width, mask_width); break;}
+          case  512: {conv1d_tiled_caching<T, 512>(mask, a, b, input_width, mask_width); break;}
+          case 1024: {conv1d_tiled_caching<T, 1024>(mask, a, b, input_width, mask_width); break;}
+        }
+      }
+      auto end = std::chrono::steady_clock::now();
+      auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+      printf("Average kernel execution time of conv1d-tiled-caching kernel: %f (us)\n",
+             (time * 1e-3f) / repeat);
+      unsigned long long completed = physical_calls[2] - before_calls;
+      if (completed != static_cast<unsigned long long>(repeat))
+        throw std::runtime_error("physical call count mismatch");
+      std::printf("physical family=2 block=%d calls=%llu\n", bs, completed);
+      reference(a, b, mask, input_width, mask_width);
+      observe_output(std::getenv("CONV1D_CAPTURE"), b, kind, input_width, mask_width, 2, bs, repeat);
+    }
   }
 
-  for (int bs = 64; bs <= MAX_BLOCK_SIZE; bs *= 2) {
-    double us = time_variant(a, b, h_mask, input_width, mask_width, repeat);
-    std::printf("Average kernel execution time of conv1d-tiled kernel (block size %d): %f (us)\n", bs, us);
-    std::printf("%s\n", reference(a, b, h_mask, input_width, mask_width) ? "PASS" : "FAIL");
-  }
-
-  for (int bs = 64; bs <= MAX_BLOCK_SIZE; bs *= 2) {
-    double us = time_variant(a, b, h_mask, input_width, mask_width, repeat);
-    std::printf("Average kernel execution time of conv1d-tiled-caching kernel (block size %d): %f (us)\n", bs, us);
-    std::printf("%s\n", reference(a, b, h_mask, input_width, mask_width) ? "PASS" : "FAIL");
-  }
+  free(a);
+  free(b);
 }
 
-int main(int argc, char* argv[])
-{
+int run_main(int argc, char* argv[]) {
   if (argc != 3) {
-    std::printf("Usage: %s <input_width> <repeat>\n", argv[0]);
+    printf("Usage: %s <input_width> <repeat>\n", argv[0]);
     return 1;
   }
 
-  int input_width = std::atoi(argv[1]);
+  int input_width = positive(argv[1]);
+  if (input_width > INT_MAX - (MAX_BLOCK_SIZE - 1))
+    throw std::invalid_argument("input_width exceeds source safe round-up domain");
+  // a multiple of BLOCK_SIZE
   input_width = (input_width + MAX_BLOCK_SIZE - 1) / MAX_BLOCK_SIZE * MAX_BLOCK_SIZE;
-  const int repeat = std::atoi(argv[2]);
-  if (input_width <= 0 || repeat <= 0) {
-    std::fprintf(stderr, "input_width and repeat must be positive\n");
-    return 1;
-  }
+
+  const int repeat = positive(argv[2]);
 
   for (int mask_width = 3; mask_width < MAX_MASK_WIDTH; mask_width += 2) {
-    std::printf("\n---------------------\n");
-    std::printf("Mask width: %d\n", mask_width);
+    printf("\n---------------------\n");
+    printf("Mask width: %d\n", mask_width);
 
-    std::printf("1D convolution (FP64)\n");
+    printf("1D convolution (FP64)\n");
     conv1D<double>(input_width, mask_width, repeat);
 
-    std::printf("1D convolution (FP32)\n");
+    printf("1D convolution (FP32)\n");
     conv1D<float>(input_width, mask_width, repeat);
 
-    std::printf("1D convolution (INT16)\n");
+    printf("1D convolution (INT16)\n");
     conv1D<int16_t>(input_width, mask_width, repeat);
   }
 
   return 0;
+}
+
+int main(int argc, char** argv) {
+  try { return run_main(argc, argv); }
+  catch (const std::exception& e) {
+    std::fprintf(stderr, "ERROR: %s\n", e.what());
+    return 2;
+  }
 }

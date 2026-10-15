@@ -4,10 +4,10 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernels.cpp capture.cpp
+obj     = $(source:.cpp=.o)
 
-CXXFLAGS := $(EXTRA_CXXFLAGS) -std=c++17 -Wall -Wextra
+CXXFLAGS := $(EXTRA_CXXFLAGS) -std=c++17 -Wall -Wextra -ffp-contract=off
 LDFLAGS  :=
 
 ifeq ($(DEBUG),yes)
@@ -20,11 +20,11 @@ endif
 $(program): $(obj)
 	$(CXX) $(CXXFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernels.h source_cpu.h capture.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
 	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 65536 2
+	$(LAUNCHER) ./$(program) 134217728 1000
