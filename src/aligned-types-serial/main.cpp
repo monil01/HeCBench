@@ -24,84 +24,8 @@
 #include <string.h>
 #include <chrono>
 
-////////////////////////////////////////////////////////////////////////////////
-// Misaligned types
-////////////////////////////////////////////////////////////////////////////////
-typedef unsigned char uchar_misaligned;
-
-typedef unsigned short int ushort_misaligned;
-
-typedef struct
-{
-  unsigned char r, g, b, a;
-} uchar4_misaligned;
-
-typedef struct
-{
-  unsigned int l, a;
-} uint2_misaligned;
-
-typedef struct
-{
-  unsigned int r, g, b;
-} uint3_misaligned;
-
-typedef struct
-{
-  unsigned int r, g, b, a;
-} uint4_misaligned;
-
-typedef struct
-{
-  uint4_misaligned c1, c2;
-} uint8_misaligned;
-
-
-////////////////////////////////////////////////////////////////////////////////
-// Aligned types
-////////////////////////////////////////////////////////////////////////////////
-typedef struct __attribute__((__aligned__(4)))
-{
-  unsigned char r, g, b, a;
-}
-uchar4_aligned;
-
-typedef unsigned int uint_aligned;
-
-typedef struct __attribute__((__aligned__(8)))
-{
-  unsigned int l, a;
-}
-uint2_aligned;
-
-typedef struct __attribute__((__aligned__(16)))
-{
-  unsigned int r, g, b;
-}
-uint3_aligned;
-
-typedef struct __attribute__((__aligned__(16)))
-{
-  unsigned int r, g, b, a;
-}
-uint4_aligned;
-
-
-////////////////////////////////////////////////////////////////////////////////
-// Because G80 class hardware natively supports global memory operations
-// only with data elements of 4, 8 and 16 bytes, if structure size
-// exceeds 16 bytes, it can't be efficiently read or written,
-// since more than one global memory non-coalescable load/store instructions
-// will be generated, even if __align__ option is supplied.
-// "Structure of arrays" storage strategy offers best performance
-// in general case. See section 5.1.2 of the Programming Guide.
-////////////////////////////////////////////////////////////////////////////////
-typedef struct __attribute__((__aligned__(16)))
-{
-  uint4_aligned c1, c2;
-}
-uint8_aligned;
-
+#include "kernels.h"
+#include "state_io.h"
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -191,11 +115,8 @@ template<class TData> int runTest(
   auto start = std::chrono::high_resolution_clock::now();
   for (int i = 0; i < NUM_ITERATIONS; i++)
   {
-    for (int pos = 0; pos < numElements; pos++)
-    {
-      reinterpret_cast<TData*>(d_odata)[pos] = 
-        reinterpret_cast<TData*>(d_idata)[pos];
-    }
+    copyElements(reinterpret_cast<TData*>(d_odata),
+                 reinterpret_cast<const TData*>(d_idata), numElements);
   }
 
   auto end = std::chrono::high_resolution_clock::now();
@@ -209,6 +130,12 @@ template<class TData> int runTest(
 
   //Read back GPU results and run validation
 
+  static_assert(alignof(TData) <= 16, "malloc must cover source alignment");
+  extern unsigned captureFamily;
+  char filename[64];
+  snprintf(filename, sizeof(filename), "output-%02u.bin", captureFamily++);
+  saveState(filename, d_odata, memory_size);
+
   int flag = testCPU((TData *)d_odata,
                      (TData *)h_idataCPU,
                      numElements,
@@ -219,8 +146,14 @@ template<class TData> int runTest(
   return !flag;
 }
 
+unsigned captureFamily = 0;
+
 int main(int argc, char **argv)
 {
+  if (argc != 1) {
+    fprintf(stderr, "Usage: %s (no arguments)\n", argv[0]);
+    return EXIT_FAILURE;
+  }
   int i, nTotalFailures = 0;
 
   printf("[%s] - Starting...\n", argv[0]);
@@ -229,6 +162,10 @@ int main(int argc, char **argv)
   int   MemorySize = (int)(MEM_SIZE) & 0xffffff00; // force multiple of 256 bytes
   h_idataCPU = (unsigned char *)malloc(MemorySize);
   unsigned char *d_odata = (unsigned char *)malloc(MemorySize);
+  if (!h_idataCPU || !d_odata) {
+    fprintf(stderr, "Allocation failed\n");
+    free(h_idataCPU); free(d_odata); return EXIT_FAILURE;
+  }
 
   printf("Generating host input data array...\n");
 
@@ -238,6 +175,7 @@ int main(int argc, char **argv)
   }
 
   printf("Uploading input data to GPU memory...\n");
+  saveState("input.bin", h_idataCPU, MemorySize);
   unsigned char *d_idata = h_idataCPU;
 
 {
