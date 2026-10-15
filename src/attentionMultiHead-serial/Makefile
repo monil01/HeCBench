@@ -1,15 +1,25 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -std=c++11 -Wall -Wextra
-LDFLAGS ?= -lm
-TARGET = main
-
-all: $(TARGET)
-
-$(TARGET): main.cpp
-	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
-
-run: $(TARGET)
-	./$(TARGET) 1 2 4 64 5
-
+LAUNCHER ?=
+OPTIMIZE ?= yes
+DEBUG ?= no
+CXXFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -ffp-contract=off -fno-lto -fno-tree-vectorize -fno-tree-slp-vectorize
+ifeq ($(OPTIMIZE),yes)
+CXXFLAGS += -O3
+endif
+ifeq ($(DEBUG),yes)
+CXXFLAGS += -g
+endif
+.PHONY: all run check clean
+all: main accuracy
+main: main.o kernels.o source_cpu.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+accuracy: accuracy.o kernels.o source_cpu.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+%.o: %.cpp types.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+run: main
+	$(LAUNCHER) ./main 100000
+check: accuracy
+	./accuracy
 clean:
-	rm -f $(TARGET) *.o
+	rm -f main accuracy main.o kernels.o source_cpu.o accuracy.o
