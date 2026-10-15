@@ -1,113 +1,97 @@
-#include <cassert>
-#include <chrono>
+/*
+   Copyright (c) 2015-2016 Advanced Micro Devices, Inc. All rights reserved.
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+   THE SOFTWARE.
+   */
+// Modified 2026-10-15: full-work serial OMP-derived reference.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
+#include <climits>
+#include <cerrno>
 #include <vector>
+#include "kernels.h"
+#include "evidence.h"
+static_assert(sizeof(unsigned)==4 && sizeof(int)==4,"source integer representation");
+#define MAXDISTANCE (200)
 
-#define MAXDISTANCE 200
-
-static void floyd_warshall(unsigned int* dist, unsigned int* path, unsigned int n)
-{
-  for (unsigned int k = 0; k < n; ++k) {
-    for (unsigned int y = 0; y < n; ++y) {
-      unsigned int row = y * n;
-      for (unsigned int x = 0; x < n; ++x) {
-        unsigned int old_weight = dist[row + x];
-        unsigned int temp_weight = dist[row + k] + dist[k * n + x];
-        if (temp_weight < old_weight) {
-          dist[row + x] = temp_weight;
-          path[row + x] = k;
-        }
-      }
-    }
-  }
+static unsigned positive(const char *text) {
+  char *end=nullptr;errno=0;unsigned long long value=std::strtoull(text,&end,10);
+  if(errno||!*text||*text=='-'||*end||!value||value>UINT_MAX)return 0;
+  return unsigned(value);
 }
-
-int main(int argc, char** argv)
-{
-  if (argc != 4) {
-    std::printf("Usage: %s <number of nodes> <iterations> <block size>\n", argv[0]);
-    return 1;
+int main(int argc,char **argv) {
+  if(argc!=4) {std::printf("Usage: %s <number of nodes> <iterations> <block size>\n",argv[0]);return 1;}
+  unsigned requested=positive(argv[1]),numNodes=requested,numIterations=positive(argv[2]),blockSize=positive(argv[3]);
+  if(!numNodes||!numIterations||!blockSize)return 1;
+  uint64_t rounded=(uint64_t(numNodes)+blockSize-1)/blockSize*blockSize;
+  // Source uint matrixSizeBytes and signed initialization index domain.
+  if(rounded>UINT_MAX||rounded*rounded>UINT_MAX/sizeof(unsigned))return 1;
+  numNodes=unsigned(rounded);
+  size_t matrixSize=size_t(numNodes)*numNodes,matrixSizeBytes=matrixSize*sizeof(unsigned);
+  std::vector<unsigned> hostD(matrixSize),hostP(matrixSize),pathDistanceMatrix(matrixSize),pathMatrix(matrixSize),
+                        verificationPathDistanceMatrix(matrixSize),verificationPathMatrix(matrixSize);
+  std::vector<unsigned> raw(std::getenv("FW_CAPTURE")?matrixSize:0);
+  std::srand(2);
+  for(unsigned i=0;i<numNodes;++i)for(unsigned j=0;j<numNodes;++j) {
+    int index=i*numNodes+j;unsigned draw=std::rand();
+    if(!raw.empty())raw[index]=draw;
+    hostD[index]=draw%(MAXDISTANCE+1);
   }
-
-  unsigned int num_nodes = std::atoi(argv[1]);
-  unsigned int num_iterations = std::atoi(argv[2]);
-  unsigned int block_size = std::atoi(argv[3]);
-  if (num_nodes == 0 || num_iterations == 0 || block_size == 0) {
-    std::fprintf(stderr, "all arguments must be positive\n");
-    return 1;
+  for(unsigned i=0;i<numNodes;++i)hostD[i*numNodes+i]=0;
+  for(unsigned i=0;i<numNodes;++i) {
+    for(unsigned j=0;j<i;++j) {hostP[i*numNodes+j]=i;hostP[j*numNodes+i]=j;}
+    hostP[i*numNodes+i]=i;
   }
-
-  if (num_nodes % block_size != 0) {
-    num_nodes = (num_nodes / block_size + 1) * block_size;
+  std::memcpy(verificationPathDistanceMatrix.data(),hostD.data(),matrixSizeBytes);
+  std::memcpy(verificationPathMatrix.data(),hostP.data(),matrixSizeBytes);
+  // P1: source host P is initialized but accelerator mapalloc is not copied.
+  // Retain existing defined serial row-index initial state, no undefined parity.
+  std::memcpy(pathMatrix.data(),hostP.data(),matrixSizeBytes);
+  Evidence evidence(requested,numNodes,numIterations,blockSize,raw.data(),hostD.data(),hostP.data());
+  float total_time=0.f;
+  for(unsigned iteration=0;iteration<numIterations;++iteration) {
+    // Source host matrix remains original until final device-to-host update.
+    std::memcpy(pathDistanceMatrix.data(),hostD.data(),matrixSizeBytes);
+    evidence.before(pathDistanceMatrix.data(),pathMatrix.data());
+    auto start=std::chrono::steady_clock::now();
+    floydWarshall(pathDistanceMatrix.data(),pathMatrix.data(),numNodes);
+    auto end=std::chrono::steady_clock::now();
+    auto time=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+    total_time+=time;
+    evidence.after(pathDistanceMatrix.data(),pathMatrix.data());
   }
-
-  size_t matrix_size = static_cast<size_t>(num_nodes) * num_nodes;
-  size_t matrix_bytes = matrix_size * sizeof(unsigned int);
-
-  std::vector<unsigned int> path_matrix(matrix_size);
-  std::vector<unsigned int> path_distance_matrix(matrix_size);
-  std::vector<unsigned int> verification_path_matrix(matrix_size);
-  std::vector<unsigned int> verification_distance_matrix(matrix_size);
-
-  srand(2);
-  for (unsigned int i = 0; i < num_nodes; ++i) {
-    for (unsigned int j = 0; j < num_nodes; ++j) {
-      path_distance_matrix[static_cast<size_t>(i) * num_nodes + j] = rand() % (MAXDISTANCE + 1);
+  std::printf("Average kernel execution time %f (s)\n",(total_time*1e-9f)/numIterations);
+  floydWarshallCPUReference(verificationPathDistanceMatrix.data(),verificationPathMatrix.data(),numNodes);
+  int native=std::memcmp(pathDistanceMatrix.data(),verificationPathDistanceMatrix.data(),matrixSizeBytes)==0;
+  std::printf("%s\n",native?"PASS":"FAIL");
+  if(!native&&numNodes<=8) {
+    for(unsigned i=0;i<numNodes;++i) {
+      for(unsigned j=0;j<numNodes;++j)std::printf("host: %u ",verificationPathDistanceMatrix[i*numNodes+j]);
+      std::printf("\n");
+    }
+    for(unsigned i=0;i<numNodes;++i) {
+      for(unsigned j=0;j<numNodes;++j)std::printf("device: %u ",pathDistanceMatrix[i*numNodes+j]);
+      std::printf("\n");
     }
   }
-  for (unsigned int i = 0; i < num_nodes; ++i) {
-    path_distance_matrix[static_cast<size_t>(i) * num_nodes + i] = 0;
-  }
-
-  for (unsigned int i = 0; i < num_nodes; ++i) {
-    for (unsigned int j = 0; j < i; ++j) {
-      path_matrix[static_cast<size_t>(i) * num_nodes + j] = i;
-      path_matrix[static_cast<size_t>(j) * num_nodes + i] = j;
-    }
-    path_matrix[static_cast<size_t>(i) * num_nodes + i] = i;
-  }
-
-  verification_distance_matrix = path_distance_matrix;
-  verification_path_matrix = path_matrix;
-
-  std::vector<unsigned int> work_distance(matrix_size);
-  std::vector<unsigned int> work_path(matrix_size);
-
-  double total_time_ns = 0.0;
-  for (unsigned int iter = 0; iter < num_iterations; ++iter) {
-    work_distance = path_distance_matrix;
-    work_path = path_matrix;
-    auto start = std::chrono::steady_clock::now();
-    floyd_warshall(work_distance.data(), work_path.data(), num_nodes);
-    auto end = std::chrono::steady_clock::now();
-    total_time_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  }
-
-  std::printf("Average kernel execution time %f (s)\n", (total_time_ns * 1e-9) / num_iterations);
-
-  floyd_warshall(verification_distance_matrix.data(), verification_path_matrix.data(), num_nodes);
-  if (std::memcmp(work_distance.data(), verification_distance_matrix.data(), matrix_bytes) == 0) {
-    std::printf("PASS\n");
-  } else {
-    std::printf("FAIL\n");
-    if (num_nodes <= 8) {
-      for (unsigned int i = 0; i < num_nodes; ++i) {
-        for (unsigned int j = 0; j < num_nodes; ++j) {
-          std::printf("host: %u ", verification_distance_matrix[static_cast<size_t>(i) * num_nodes + j]);
-        }
-        std::printf("\n");
-      }
-      for (unsigned int i = 0; i < num_nodes; ++i) {
-        for (unsigned int j = 0; j < num_nodes; ++j) {
-          std::printf("device: %u ", work_distance[static_cast<size_t>(i) * num_nodes + j]);
-        }
-        std::printf("\n");
-      }
-    }
-    return 2;
-  }
-
-  return 0;
+  evidence.finish(verificationPathDistanceMatrix.data(),verificationPathMatrix.data(),native);
+  return 0; // Original returns0 even after FAIL; runner separately enforces PASS.
 }

@@ -4,11 +4,11 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernels.cpp
+obj     = main.o kernels.o
 
-CXXFLAGS := $(EXTRA_CXXFLAGS) -std=c++17 -Wall -Wextra
-LDFLAGS  :=
+CXXFLAGS := $(EXTRA_CXXFLAGS) -std=c++17 -Wall -Wextra -fno-lto
+LDFLAGS  := -fno-lto
 
 ifeq ($(DEBUG),yes)
   CXXFLAGS += -g
@@ -20,11 +20,14 @@ endif
 $(program): $(obj)
 	$(CXX) $(CXXFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernels.h reference.h evidence.h Makefile
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
 	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 128 2 16
+	$(LAUNCHER) ./$(program) 1024 100 16
+
+accuracy: accuracy.cpp kernels.o kernels.h reference.h
+	$(CXX) $(CXXFLAGS) accuracy.cpp kernels.o -o $@ $(LDFLAGS)
