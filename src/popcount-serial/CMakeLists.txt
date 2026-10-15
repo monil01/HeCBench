@@ -1,6 +1,8 @@
-add_hecbench_benchmark(
-    NAME popcount
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES bit-manipulation
-)
+cmake_minimum_required(VERSION 3.10)
+project(popcount_serial LANGUAGES CXX)
+add_executable(main main.cpp kernel.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp kernel.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME popcount-bitmath COMMAND accuracy)

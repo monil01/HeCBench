@@ -4,13 +4,22 @@ TARGET = main
 
 all: $(TARGET)
 
-$(TARGET): main.cpp
-	$(CXX) $(CXXFLAGS) main.cpp -o $@
+$(TARGET): main.o kernel.o
+	$(CXX) $(CXXFLAGS) main.o kernel.o -o $@
+
+%.o: %.cpp kernel.h state_io.h Makefile
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 run: $(TARGET)
-	./$(TARGET) 1024 2
+	$(LAUNCHER) ./$(TARGET) 16777216 1000
 
 clean:
 	rm -f $(TARGET) *.o
 
-.PHONY: all run clean
+accuracy: accuracy.cpp kernel.cpp kernel.h
+	$(CXX) $(CXXFLAGS) accuracy.cpp kernel.cpp -o $@
+
+check: accuracy
+	./accuracy
+
+.PHONY: all run clean check
