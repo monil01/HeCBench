@@ -1,224 +1,94 @@
+// Modified 2026-10-15 from vote-cuda; original NVIDIA terms in LICENSE.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <vector>
+#include <cstring>
+#include <cstdint>
+#include <climits>
+#include <cerrno>
+#include "reference.h"
+#include "kernels.h"
+#include "evidence.h"
 
-#define VOTE_DATA_GROUP 4
+static_assert(sizeof(unsigned int)==4 && sizeof(int)==4 && sizeof(bool)==1,
+              "validated source representation context");
 
-static void genVoteTestPattern(unsigned int* pattern, int size) {
-  for (int i = 0; i < size / 4; i++) {
-    pattern[i] = 0x00000000U;
-  }
-  for (int i = 2 * size / 8; i < 4 * size / 8; i++) {
-    pattern[i] = (i & 0x01) ? static_cast<unsigned int>(i) : 0U;
-  }
-  for (int i = 2 * size / 4; i < 3 * size / 4; i++) {
-    pattern[i] = (i & 0x01) ? 0U : static_cast<unsigned int>(i);
-  }
-  for (int i = 3 * size / 4; i < 4 * size / 4; i++) {
-    pattern[i] = 0xffffffffU;
+// Exactly the 224 source-written warm fields. Never read/capture the 64
+// uninitialized-in-CUDA first-two-warps offset+2 slots.
+static void pack_defined_warm(const bool *info,unsigned char *packed) {
+  int cursor=0;
+  for(int tx=0;tx<96;++tx) {
+    packed[cursor++]=info[tx*3];
+    packed[cursor++]=info[tx*3+1];
+    if(tx>=64)packed[cursor++]=info[tx*3+2];
   }
 }
 
-static int checkErrors1(unsigned int* result, int start, int end,
-                        const char* voteType) {
-  int sum = 0;
-  for (int i = start; i < end; i++) {
-    sum += static_cast<int>(result[i]);
-  }
-
-  if (sum > 0) {
-    std::printf("\t<%s>[%d - %d] = ", voteType, start, end - 1);
-    for (int i = start; i < end; i++) {
-      std::printf("%u", result[i]);
-    }
-    std::printf("%d values FAILED\n", sum);
-  }
-  return sum > 0;
-}
-
-static int checkErrors2(unsigned int* result, int start, int end, int warp_size,
-                        const char* voteType) {
-  int sum = 0;
-  for (int i = start; i < end; i++) {
-    sum += static_cast<int>(result[i]);
-  }
-
-  if (sum != warp_size) {
-    std::printf("\t<%s>[%d - %d] = ", voteType, start, end - 1);
-    for (int i = start; i < end; i++) {
-      std::printf("%u", result[i]);
-    }
-    std::printf(" - FAILED\n");
-  }
-  return sum != warp_size;
-}
-
-static int checkResultsVoteAnyKernel1(unsigned int* result, int warp_size) {
-  int error_count = 0;
-  error_count += checkErrors1(result, 0, VOTE_DATA_GROUP * warp_size / 4,
-                              "Vote.Any");
-  error_count += checkErrors2(result, VOTE_DATA_GROUP * warp_size / 4,
-                              2 * VOTE_DATA_GROUP * warp_size / 4, warp_size,
-                              "Vote.Any");
-  error_count += checkErrors2(result, 2 * VOTE_DATA_GROUP * warp_size / 4,
-                              3 * VOTE_DATA_GROUP * warp_size / 4, warp_size,
-                              "Vote.Any");
-  error_count += checkErrors2(result, 3 * VOTE_DATA_GROUP * warp_size / 4,
-                              4 * VOTE_DATA_GROUP * warp_size / 4, warp_size,
-                              "Vote.Any");
-  std::printf((error_count == 0) ? "\tOK\n" : "\tERROR\n");
-  return error_count;
-}
-
-static int checkResultsVoteAllKernel2(unsigned int* result, int warp_size) {
-  int error_count = 0;
-  error_count += checkErrors1(result, 0, VOTE_DATA_GROUP * warp_size / 4,
-                              "Vote.All");
-  error_count += checkErrors1(result, VOTE_DATA_GROUP * warp_size / 4,
-                              2 * VOTE_DATA_GROUP * warp_size / 4,
-                              "Vote.All");
-  error_count += checkErrors1(result, 2 * VOTE_DATA_GROUP * warp_size / 4,
-                              3 * VOTE_DATA_GROUP * warp_size / 4,
-                              "Vote.All");
-  error_count += checkErrors2(result, 3 * VOTE_DATA_GROUP * warp_size / 4,
-                              4 * VOTE_DATA_GROUP * warp_size / 4, warp_size,
-                              "Vote.All");
-  std::printf((error_count == 0) ? "\tOK\n" : "\tERROR\n");
-  return error_count;
-}
-
-static int checkResultsVoteAnyKernel3(const std::vector<bool>& info, int size) {
-  int error_count = 0;
-  for (int i = 0; i < size * 3; i++) {
-    bool expected = false;
-    switch (i % 3) {
-      case 0:
-        expected = i >= size * 1;
-        break;
-      case 1:
-        expected = i >= size * 3 / 2;
-        break;
-      case 2:
-        expected = i >= size * 2;
-        break;
-    }
-    if (info[static_cast<size_t>(i)] != expected) {
-      error_count++;
+static long long run_phase(int kind,int phase,int repeat,const unsigned int *input,
+                           unsigned int *result,bool *info,Evidence &evidence) {
+  const bool timed=phase==1;
+  evidence.begin(kind,phase,repeat);
+  std::chrono::steady_clock::time_point outer{},start{};
+  if(timed && !evidence.file)outer=std::chrono::steady_clock::now();
+  long long elapsed=0;
+  for(int iteration=0;iteration<repeat;++iteration) {
+    if(timed && evidence.file)start=std::chrono::steady_clock::now();
+    if(kind==0)vote_any_step(input,result);
+    else if(kind==1)vote_all_step(input,result);
+    else vote_mixed_step(info);
+    if(timed && evidence.file)
+      elapsed+=std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now()-start).count();
+    if(evidence.file) {
+      if(kind<2)evidence.observe(result);
+      else if(phase==0) {
+        unsigned char packed[224];pack_defined_warm(info,packed);evidence.observe(packed);
+      } else evidence.observe(info);
     }
   }
-  std::printf((error_count == 0) ? "\tOK\n" : "\tERROR\n");
-  return error_count;
+  if(timed && !evidence.file)
+    elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now()-outer).count();
+  evidence.end();
+  return elapsed;
 }
 
-static void VoteAnyKernel1(const unsigned int* input, unsigned int* result,
-                           int repeat, int total_threads, int warp_size) {
-  for (int r = 0; r < repeat; r++) {
-    for (int warp = 0; warp < total_threads / warp_size; warp++) {
-      unsigned int any = 0;
-      const int base = warp * warp_size;
-      for (int lane = 0; lane < warp_size; lane++) {
-        any |= input[base + lane] != 0U;
-      }
-      for (int lane = 0; lane < warp_size; lane++) {
-        result[base + lane] = any;
-      }
-    }
+int main(int argc,char **argv) {
+  if(argc!=2) {std::printf("Usage: %s <repeat>\n",argv[0]);return 1;}
+  char *end=nullptr;errno=0;long parsed=std::strtol(argv[1],&end,10);
+  if(errno || !*argv[1] || *end || parsed<=0 || parsed>INT_MAX) {
+    std::fprintf(stderr,"repeat must be a positive signed int\n");return 1;
   }
-}
+  const int repeat=int(parsed),warp_size=32;
+  unsigned int input[VOTE_DATA_GROUP*warp_size],result[VOTE_DATA_GROUP*warp_size];
+  genVoteTestPattern(input,VOTE_DATA_GROUP*warp_size);
+  Evidence evidence(repeat,input);
+  int error_count[3]={0,0,0};
+  std::printf("\tRunning <<Vote.Any>> kernel1 ...\n");std::fflush(stdout);
+  run_phase(0,0,repeat,input,result,nullptr,evidence);
+  auto time=run_phase(0,1,repeat,input,result,nullptr,evidence);
+  std::printf("\tkernel execution time: %f (s)\n",time*1e-9f);
+  error_count[0]+=checkResultsVoteAnyKernel1(result,VOTE_DATA_GROUP*warp_size,warp_size);
+  std::fflush(stdout);
 
-static void VoteAllKernel2(const unsigned int* input, unsigned int* result,
-                           int repeat, int total_threads, int warp_size) {
-  for (int r = 0; r < repeat; r++) {
-    for (int warp = 0; warp < total_threads / warp_size; warp++) {
-      unsigned int all = 1;
-      const int base = warp * warp_size;
-      for (int lane = 0; lane < warp_size; lane++) {
-        all &= input[base + lane] != 0U;
-      }
-      for (int lane = 0; lane < warp_size; lane++) {
-        result[base + lane] = all;
-      }
-    }
-  }
-}
+  std::printf("\tRunning <<Vote.All>> kernel2 ...\n");std::fflush(stdout);
+  run_phase(1,0,repeat,input,result,nullptr,evidence);
+  time=run_phase(1,1,repeat,input,result,nullptr,evidence);
+  std::printf("\tkernel execution time: %f (s)\n",time*1e-9f);
+  error_count[1]+=checkResultsVoteAllKernel2(result,VOTE_DATA_GROUP*warp_size,warp_size);
+  std::fflush(stdout);
 
-static void VoteAnyKernel3(std::vector<bool>& info, int warp_size, int repeat) {
-  const int total_threads = warp_size * 3;
-  for (int r = 0; r < repeat; r++) {
-    for (int tx = 0; tx < total_threads; tx++) {
-      const int warp = tx / warp_size;
-      bool any = false;
-      bool all = true;
-      for (int lane = 0; lane < warp_size; lane++) {
-        const int peer = warp * warp_size + lane;
-        const bool pred = peer >= (warp_size * 3) / 2;
-        any = any || pred;
-        all = all && pred;
-      }
-
-      const size_t offs = static_cast<size_t>(tx) * 3U;
-      info[offs] = any;
-      info[offs + 1U] = tx >= (warp_size * 3) / 2;
-      if (all) {
-        info[offs + 2U] = true;
-      }
-    }
-  }
-}
-
-int main(int argc, char** argv) {
-  if (argc != 2) {
-    std::printf("Usage: %s <repeat>\n", argv[0]);
-    return 1;
-  }
-  const int repeat = std::atoi(argv[1]);
-  if (repeat <= 0) {
-    std::fprintf(stderr, "repeat must be positive\n");
-    return 1;
-  }
-
-  int error_count[3] = {0, 0, 0};
-  const int warp_size = 32;
-  const int total_threads = VOTE_DATA_GROUP * warp_size;
-  std::vector<unsigned int> input(total_threads);
-  std::vector<unsigned int> result(total_threads);
-  genVoteTestPattern(input.data(), total_threads);
-
-  std::printf("\tRunning <<Vote.Any>> kernel1 ...\n");
-  VoteAnyKernel1(input.data(), result.data(), repeat, total_threads, warp_size);
-  auto start = std::chrono::steady_clock::now();
-  VoteAnyKernel1(input.data(), result.data(), repeat, total_threads, warp_size);
-  auto end = std::chrono::steady_clock::now();
-  auto time =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  std::printf("\tkernel execution time: %f (s)\n", time * 1e-9f);
-  error_count[0] += checkResultsVoteAnyKernel1(result.data(), warp_size);
-
-  std::printf("\tRunning <<Vote.All>> kernel2 ...\n");
-  VoteAllKernel2(input.data(), result.data(), repeat, total_threads, warp_size);
-  start = std::chrono::steady_clock::now();
-  VoteAllKernel2(input.data(), result.data(), repeat, total_threads, warp_size);
-  end = std::chrono::steady_clock::now();
-  time =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  std::printf("\tkernel execution time: %f (s)\n", time * 1e-9f);
-  error_count[1] += checkResultsVoteAllKernel2(result.data(), warp_size);
-
-  std::vector<bool> info(static_cast<size_t>(warp_size) * 3U * 3U, false);
-  VoteAnyKernel3(info, warp_size, repeat);
-  std::fill(info.begin(), info.end(), false);
-
-  std::printf("\tRunning <<Vote.Any>> kernel3 ...\n");
-  start = std::chrono::steady_clock::now();
-  VoteAnyKernel3(info, warp_size, repeat);
-  end = std::chrono::steady_clock::now();
-  time =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  std::printf("\tkernel execution time: %f (s)\n", time * 1e-9f);
-  error_count[2] = checkResultsVoteAnyKernel3(info, warp_size * 3);
-
-  return (error_count[0] == 0 && error_count[1] == 0 && error_count[2] == 0)
-             ? EXIT_SUCCESS
-             : EXIT_FAILURE;
+  // P1: hidden, unobservable warm-storage initialization only. The observer
+  // excludes the 64 source-unwritten warm slots despite their defined CPU zero.
+  bool info[288]={};
+  run_phase(2,0,repeat,input,result,info,evidence);
+  std::memset(info,0,sizeof(info)); // original reset BEFORE timed mixed phase
+  evidence.reset(info);
+  std::printf("\tRunning <<Vote.Any>> kernel3 ...\n");std::fflush(stdout);
+  time=run_phase(2,1,repeat,input,result,info,evidence);
+  std::printf("\tkernel execution time: %f (s)\n",time*1e-9f);
+  error_count[2]=checkResultsVoteAnyKernel3(info,warp_size*3);
+  std::fflush(stdout);
+  evidence.finish(error_count);
+  return (error_count[0]==0 && error_count[1]==0 && error_count[2]==0)?EXIT_SUCCESS:EXIT_FAILURE;
 }
