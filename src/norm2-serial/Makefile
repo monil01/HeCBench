@@ -4,10 +4,10 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernel.cpp capture.cpp
+obj     = main.o kernel.o capture.o
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-fast-math -ffp-contract=off -fno-lto
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -21,11 +21,14 @@ LDFLAGS :=
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernel.h capture.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 1
+	$(LAUNCHER) ./$(program) 100
+
+accuracy: accuracy.cpp kernel.cpp kernel.h
+	$(CC) $(CFLAGS) accuracy.cpp kernel.cpp -o $@
