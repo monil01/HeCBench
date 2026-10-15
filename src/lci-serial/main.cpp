@@ -2,6 +2,8 @@
 #include <math.h>
 #include <chrono>
 #include <random>
+#include <stdexcept>
+#include "capture.h"
 #include "tables.h"
 #include "kernels.h"
 
@@ -32,10 +34,13 @@ void dump (FILE * out, double c[], double t)
 }
 #endif
 
-int main (int argc, char* argv[]) {
+int main (int argc, char* argv[]) try {
+  (void)argv;
+  if (argc != 1) { fprintf(stderr,"Usage: ./main (no arguments)\n"); return 1; }
+  Capture evidence;
 
 #ifdef DUMP
-  FILE * outdata = fopen ("output.csv","w");
+  FILE * outdata = fopen ("output.csv","wx");
   if (outdata == NULL) {
     printf("Failed to open file for write\n");
     return 1;
@@ -52,6 +57,10 @@ int main (int argc, char* argv[]) {
   double *c, *n;
   c = (double*) malloc (sizeof(double) * (dimension+1));
   n = (double*) malloc (sizeof(double) * (dimension+1));
+  if (!c || !n) { free(c); free(n); throw std::runtime_error("allocation failed"); }
+  n[dimension] = 0.0; // Never written/read as an RHS by original 64-lane kernel.
+  int all_nonfinite = 0;
+  int calls = 0;
 
   {
     initial(c, seed);
@@ -70,6 +79,9 @@ int main (int argc, char* argv[]) {
       auto end = std::chrono::steady_clock::now();
       auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
       total_time += time;
+      evidence.record(seed,t_next,c,n);
+      ++calls;
+      for (int l=0; l<dimension; ++l) if (!std::isfinite(n[l])) ++all_nonfinite;
 
       #ifdef DUMP
       dump(outdata,n,t_next);
@@ -87,9 +99,14 @@ int main (int argc, char* argv[]) {
     printf("Finite checksum %.12e\n", checksum);
     printf("Nonfinite outputs %d\n", nonfinite);
     printf("CHECK COMPLETE\n");
+    evidence.finish(seed,c);
+    if (all_nonfinite || nonfinite || calls!=1999) {
+      fprintf(stderr,"FAIL: calls=%d nonfinite_all_calls=%d\n",calls,all_nonfinite);
+      free(c); free(n); return 2;
+    }
 
     #ifdef DUMP
-      fclose (outdata);
+      if (fclose(outdata)) throw std::runtime_error("CSV close failed");
     #endif
   }
 
@@ -97,4 +114,6 @@ int main (int argc, char* argv[]) {
   free(n);
 
   return 0;
+} catch (const std::exception& e) {
+  fprintf(stderr,"lci: %s\n",e.what()); return 1;
 }

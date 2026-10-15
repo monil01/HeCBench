@@ -1,6 +1,16 @@
-add_hecbench_benchmark(
-    NAME lci
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES science
-)
+cmake_minimum_required(VERSION 3.10)
+project(lci_serial LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(DUMP "Preserve original four-field CSV output" OFF)
+add_executable(main main.cpp kernels.cpp capture.cpp)
+if(DUMP)
+  target_compile_definitions(main PRIVATE DUMP)
+endif()
+add_executable(accuracy accuracy.cpp reference.cpp kernels.cpp)
+foreach(t main accuracy)
+  target_compile_options(${t} PRIVATE -Wall -Wextra -fno-lto)
+  target_link_libraries(${t} PRIVATE m)
+endforeach()
+enable_testing()
+add_test(NAME source_math_fixtures COMMAND accuracy)
