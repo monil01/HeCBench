@@ -5,10 +5,15 @@ LAUNCHER  ?=
 
 program = main
 source  = main.cpp
-obj     = main.o
+obj     = main.o kernel.o source_cpu.o
 
 CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
 LDFLAGS :=
+
+all: $(program)
+
+accuracy: accuracy.o kernel.o source_cpu.o
+	$(CC) $(CFLAGS) $^ -o $@
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -23,11 +28,11 @@ all: $(program)
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp scatter.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 1024 2
+	$(LAUNCHER) ./$(program) 10000000 100
