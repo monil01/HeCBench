@@ -1,0 +1,25 @@
+CXX ?= g++
+OPTIMIZE ?= yes
+DEBUG ?= no
+LAUNCHER ?=
+CXXFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -Wpedantic -ffp-contract=off -fno-lto -fno-tree-vectorize -fno-tree-slp-vectorize
+ifeq ($(OPTIMIZE),yes)
+CXXFLAGS += -O3
+endif
+ifeq ($(DEBUG),yes)
+CXXFLAGS += -g
+endif
+.PHONY: all run check clean
+all: main accuracy
+main: main.o kernels.o input.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+accuracy: accuracy.o kernels.o input.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+%.o: %.cpp types.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+run: main
+	$(LAUNCHER) ./main 1000
+check: accuracy
+	./accuracy
+clean:
+	rm -f main accuracy main.o kernels.o input.o accuracy.o
