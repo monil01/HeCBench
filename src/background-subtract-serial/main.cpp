@@ -1,78 +1,13 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <math.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
 #include <chrono>
 #include <random>
+#include <cerrno>
+#include <climits>
+#include "kernel.h"
 #include "reference.h"
-
-#define BLOCK_SIZE 256
-
-void findMovingPixels(
-  const size_t imgSize,
-  const unsigned char *__restrict Img,
-  const unsigned char *__restrict Img1,
-  const unsigned char *__restrict Img2,
-  const unsigned char *__restrict Tn,
-        unsigned char *__restrict Mp) // moving pixel map
-{
-  for (size_t i = 0; i < imgSize; i++) {
-    if ( abs(Img[i] - Img1[i]) > Tn[i] || abs(Img[i] - Img2[i]) > Tn[i] )
-      Mp[i] = 255;
-    else
-      Mp[i] = 0;
-  }
-}
-
-// alpha = 0.92
-void updateBackground(
-  const size_t imgSize,
-  const unsigned char *__restrict Img,
-  const unsigned char *__restrict Mp,
-        unsigned char *__restrict Bn)
-{
-  for (size_t i = 0; i < imgSize; i++) {
-    if ( Mp[i] == 0 ) Bn[i] = 0.92 * Bn[i] + 0.08 * Img[i];
-  }
-}
-
-// alpha = 0.92, c = 3
-void updateThreshold(
-  const size_t imgSize,
-  const unsigned char *__restrict Img,
-  const unsigned char *__restrict Mp,
-  const unsigned char *__restrict Bn,
-        unsigned char *__restrict Tn)
-{
-  for (size_t i = 0; i < imgSize; i++) {
-    if (Mp[i] == 0) {
-      float th = 0.92 * Tn[i] + 0.24 * (Img[i] - Bn[i]);
-      Tn[i] = fmaxf(th, 20.f);
-    }
-  }
-}
-
-//
-// merge three kernels into a single kernel
-//
-void merge(
-  const size_t imgSize,
-  const unsigned char *__restrict Img,
-  const unsigned char *__restrict Img1,
-  const unsigned char *__restrict Img2,
-        unsigned char *__restrict Tn,
-        unsigned char *__restrict Bn)
-{
-  for (size_t i = 0; i < imgSize; i++) {
-    if ( abs(Img[i] - Img1[i]) <= Tn[i] && abs(Img[i] - Img2[i]) <= Tn[i] ) {
-      // update background
-      Bn[i] = 0.92 * Bn[i] + 0.08 * Img[i];
-
-      // update threshold
-      float th = 0.92 * Tn[i] + 0.24 * (Img[i] - Bn[i]);
-      Tn[i] = fmaxf(th, 20.f);
-    }
-  }
-}
+#include "state_io.h"
 
 int main(int argc, char* argv[]) {
   if (argc != 5) {
@@ -80,10 +15,20 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  const int width = atoi(argv[1]);
-  const int height = atoi(argv[2]);
-  const int merged = atoi(argv[3]);
-  const int repeat = atoi(argv[4]);
+  int args[4];
+  for (int k = 0; k < 4; ++k) {
+    char* tail = nullptr;
+    errno = 0;
+    long v = strtol(argv[k+1], &tail, 10);
+    if (errno || tail == argv[k+1] || *tail || v < 0 || v > INT_MAX ||
+        (k != 2 && v == 0) || (k == 2 && v > 1) ||
+        argv[k+1][0] < '0' || argv[k+1][0] > '9') {
+      fprintf(stderr, "Invalid image dimensions, merge flag or repeat\n"); return 1;
+    }
+    args[k] = int(v);
+  }
+  const int width = args[0], height = args[1], merged = args[2], repeat = args[3];
+  if (width > INT_MAX / height) { fprintf(stderr, "Image too large\n"); return 1; }
 
   const int imgSize = width * height;
   const size_t imgSize_bytes = imgSize * sizeof(unsigned char);
@@ -96,6 +41,12 @@ int main(int argc, char* argv[]) {
   unsigned char *Tn = (unsigned char*) malloc (imgSize_bytes);
   unsigned char *Tn_ref = (unsigned char*) malloc (imgSize_bytes);
 
+  if (!Img || !Img1 || !Img2 || !Bn || !Bn_ref || !Mp || !Tn || !Tn_ref) {
+    fprintf(stderr, "Image allocation failed\n");
+    free(Img); free(Img1); free(Img2); free(Bn); free(Bn_ref); free(Mp); free(Tn); free(Tn_ref);
+    return 1;
+  }
+  int status = 0;
   std::mt19937 generator( 123 );
   std::uniform_int_distribution<int> distribute( 0, 255 );
 
@@ -105,6 +56,7 @@ int main(int argc, char* argv[]) {
   }
 
   long time = 0;
+  if (!background_initial(width, height, merged, repeat, Bn, Tn)) { status=1; goto cleanup; }
 
   {
     for (int i = 0; i < repeat; i++) {
@@ -138,6 +90,7 @@ int main(int argc, char* argv[]) {
           time += std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
         }
         merge_ref ( imgSize, Img, Img1, Img2, Tn_ref, Bn_ref );
+        if (!background_frame(imgSize, merged, i, Img, Img1, Img2, Bn, Tn, Bn_ref, Tn_ref, Mp)) { status=1; goto cleanup; }
       }
     }
 
@@ -145,6 +98,7 @@ int main(int argc, char* argv[]) {
     printf("Average kernel execution time: %f (us)\n", kernel_time);
   }
 
+  {
   // verification
   int max_error = 0;
   for (int i = 0; i < imgSize; i++) {
@@ -158,7 +112,11 @@ int main(int argc, char* argv[]) {
   printf("Max error is %d\n", max_error);
 
   printf("%s\n", max_error ? "FAIL" : "PASS");
+  if (max_error) status = 1;
+  }
 
+cleanup:
+  if (!background_close()) status = 1;
   free(Img);
   free(Img1);
   free(Img2);
@@ -168,5 +126,5 @@ int main(int argc, char* argv[]) {
   free(Bn_ref);
   free(Mp);
 
-  return 0;
+  return status;
 }

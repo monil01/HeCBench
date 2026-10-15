@@ -1,8 +1,8 @@
-# background-subtract-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME background-subtract
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(background_subtract_serial LANGUAGES CXX)
+add_executable(main main.cpp kernel.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp kernel.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME background-subtract-math COMMAND accuracy)
