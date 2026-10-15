@@ -1,11 +1,10 @@
-# sobel-omp/CMakeLists.txt
-
-set(SDK_DIR "${CMAKE_CURRENT_LIST_DIR}/../include")
-
-add_hecbench_benchmark(
-    NAME sobel
-    MODEL omp
-    SOURCES main.cpp reference.cpp
-    CATEGORIES algorithms
-    INCLUDE_DIRS ${SDK_DIR}
-)
+cmake_minimum_required(VERSION 3.10)
+project(sobel_serial LANGUAGES CXX)
+add_executable(main main.cpp filter.cpp reference.cpp)
+target_include_directories(main PRIVATE ../include)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp filter.cpp reference.cpp)
+target_include_directories(accuracy PRIVATE ../include)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME sobel-integer-math COMMAND accuracy)

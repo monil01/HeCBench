@@ -23,6 +23,9 @@ typedef struct __attribute__((__aligned__(16))) {
 
 #include "SDKBitMap.h"
 
+static_assert(sizeof(uchar4)==4&&sizeof(float4)==16,"Original RGBA layout required");
+void sobel_filter(const uchar4*,uchar4*,uint,uint);
+
 void reference (uchar4 *verificationOutput,
                 const uchar4 *inputImageData, 
                 const uint width,
