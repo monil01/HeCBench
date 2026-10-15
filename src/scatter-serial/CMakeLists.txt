@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
 project(scatter_serial LANGUAGES CXX)
-add_executable(scatter-serial main.cpp)
+add_executable(scatter-serial main.cpp kernel.cpp audit.cpp)
 target_compile_features(scatter-serial PRIVATE cxx_std_17)
-target_compile_options(scatter-serial PRIVATE -Wall -Wextra -O3)
+target_compile_options(scatter-serial PRIVATE -Wall -Wextra -O3 -fno-lto)
