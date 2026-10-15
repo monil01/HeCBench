@@ -11,7 +11,7 @@ program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../wsm5-cuda -I../include -DMKX=4
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -DMKX=4
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp constants.h spt.h utils.h kernel.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c

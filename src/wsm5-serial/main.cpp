@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <chrono>
+#include <cerrno>
+#include <climits>
 #include "utils.h"
 #include "kernel.h"
 
@@ -11,7 +13,14 @@ int main(int argc, char* argv[])
     printf("Usage: %s <repeat>\n", argv[0]);
     return 1;
   }
-  const int repeat = atoi(argv[1]);
+  char *end_arg;
+  errno=0;
+  long requested=strtol(argv[1],&end_arg,10);
+  if (errno || !argv[1][0] || *end_arg || requested<=0 || requested>INT_MAX) {
+    fprintf(stderr,"Repeat must be a positive integer no larger than INT_MAX.\n");
+    return 1;
+  }
+  const int repeat = requested;
   float *th, *pii, *q;
   float *qc, *qi, *qr, *qs;
   float *den, *p, *delz;
@@ -32,6 +41,14 @@ int main(int argc, char* argv[])
   float rain_sum = 0, snow_sum = 0;
 
   long time = 0;
+  FILE *capture=NULL;
+  const char *capture_path=getenv("WSM5_CAPTURE");
+  if (capture_path) {
+    capture=fopen(capture_path,"wb");
+    if (!capture) { fprintf(stderr,"Cannot open WSM5 capture.\n");return 1; }
+    const int header[5]={60,46,3,repeat,15};
+    if (fwrite(header,sizeof(int),5,capture)!=5) { fclose(capture);return 1; }
+  }
   for (int i = 0; i < repeat; i++) {
     ALLOC3(th) ;
     ALLOC3(pii) ;
@@ -84,6 +101,18 @@ int main(int argc, char* argv[])
       snow_sum += snow[i];
     }
 
+    // Capture all actual arrays for every fresh source repetition, after its
+    // original timed region. No representative-column or cached output path.
+    if (capture) {
+      float *fields[15]={th,pii,q,qc,qi,qr,qs,den,p,delz,rain,rainncv,sr,snow,snowncv};
+      bool ok=true;
+      for (int field=0;field<15;++field) {
+        const size_t count=field<10 ? d3 : d2;
+        ok &= fwrite(fields[field],sizeof(float),count,capture)==count;
+      }
+      if (!ok) { fprintf(stderr,"WSM5 capture write failed.\n");fclose(capture);return 1; }
+    }
+
     FREE(th) ;
     FREE(pii) ;
     FREE(q) ;
@@ -103,5 +132,6 @@ int main(int argc, char* argv[])
 
   printf("Average kernel execution time: %lf (ms)\n", (time * 1e-6) / repeat);
   printf("Checksum: rain = %f snow = %f\n", rain_sum, snow_sum);
+  if (capture && fclose(capture)!=0) return 1;
   return(0) ;
 }

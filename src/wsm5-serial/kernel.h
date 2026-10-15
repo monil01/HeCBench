@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 #include "spt.h"
 
 void wsm (
@@ -29,12 +28,12 @@ void wsm (
   const int kps, const int kpe,
   const int teamX, const int teamY)
 {
-  {
-    {
-      const int bi = omp_get_team_num() % teamX;
-      const int bj = omp_get_team_num() / teamX;
-      const int ti = omp_get_thread_num() % XXX;
-      const int tj = omp_get_thread_num() / XXX;
+  for (int team=0; team<teamX*teamY; ++team) {
+    for (int lane=0; lane<XXX*YYY; ++lane) {
+      const int bi = team % teamX;
+      const int bj = team / teamX;
+      const int ti = lane % XXX;
+      const int tj = lane / XXX;
       const int bx = XXX;
       const int by = YYY;
 
@@ -292,7 +291,9 @@ void wsm (
           }
           rmstep = 1.f/mstep ;
 
-          float falkc_k, falkc_kp1, fallc_k, fallc_kp1 ;
+          // Original OMP/CUDA read these accumulated ice fluxes before any
+          // assignment. Define their empty-sum state without changing rates.
+          float falkc_k, falkc_kp1, fallc_k=0.f, fallc_kp1=0.f ;
           for ( n = 1 ; n <= mstep ; n++ ) {
             k = kpe - 1 ;
             den_k = den[P3(ti,k,tj)] ;
