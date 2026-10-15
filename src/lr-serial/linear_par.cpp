@@ -4,6 +4,7 @@
 #include <chrono>
 #include "linear.h"
 #include "kernel.h"
+#include "state_io.h"
 
 #define local_size TEMP_WORKGROUP_SIZE 
 
@@ -125,13 +126,21 @@ void r_squared(linear_param_t *params, data_t *dataset, sum_t *linreg, result_t 
     final_result.y += results[i].y;
   }
 
-  response->rsquared = final_result.y / final_result.x * 100;
+  dump_stage("parallel_r2", results, wg_count, 2, &final_result);
+  response->rsquared = checked_r2(final_result.y / final_result.x * 100);
 
   free(results);
 }
 
 void parallelized_regression(linear_param_t *params, data_t *dataset, result_t *response) 
 {
+  if (!params || !dataset || !response || params->repeat <= 0 ||
+      params->size == 0 || params->wg_size != TEMP_WORKGROUP_SIZE ||
+      params->size % TEMP_WORKGROUP_SIZE != 0 ||
+      params->wg_count != params->size / TEMP_WORKGROUP_SIZE ||
+      cpu_offset < 0 || cpu_offset > 100) {
+    fprintf(stderr, "Unsupported regression dimensions/repeat/offset\n"); exit(1);
+  }
   const size_t size = params->size;
   const size_t wg_size = params->wg_size;
   const size_t wg_count = params->wg_count;
@@ -183,8 +192,15 @@ void parallelized_regression(linear_param_t *params, data_t *dataset, result_t *
   }
 
   double denom = (size * final_result.w - (final_result.x * final_result.x));
+  dump_stage("parallel_sum", results, wg_count, 4, &final_result);
+  if (!isfinite(denom) || denom == 0) {
+    fprintf(stderr, "Undefined/nonfinite regression determinant\n"); exit(1);
+  }
   response->a0 = (final_result.y * final_result.w - final_result.x * final_result.z) / denom;
   response->a1 = (size * final_result.z - final_result.x * final_result.y) / denom;
+  if (!isfinite(response->a0) || !isfinite(response->a1)) {
+    fprintf(stderr, "Nonfinite regression coefficients\n"); exit(1);
+  }
 #ifdef DEBUG
   printf("%f %f %f\n", denom, response->a0, response->a1);
 #endif

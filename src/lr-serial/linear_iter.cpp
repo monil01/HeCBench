@@ -1,5 +1,6 @@
 #include <math.h>
 #include "linear.h"
+#include "state_io.h"
 
 static void r_squared(
   linear_param_t * params,
@@ -18,7 +19,8 @@ static void r_squared(
   }
 
   // LOG_RSQUARED_T(dist);
-  response->rsquared = dist.y / dist.x * 100;
+  dump_stage("iterative_r2", NULL, 0, 2, &dist);
+  response->rsquared = checked_r2(dist.y / dist.x * 100);
 }
 
 void iterative_regression(
@@ -36,9 +38,16 @@ void iterative_regression(
   }
   
   double det = params->size * sumset.w - powf(sumset.x, 2.f);
+  dump_stage("iterative_sum", NULL, 0, 4, &sumset);
+  if (!isfinite(det) || det == 0) {
+    fprintf(stderr, "Undefined/nonfinite iterative determinant\n"); exit(1);
+  }
 
   response->a0 = (sumset.y * sumset.w - sumset.x * sumset.z) / det;
   response->a1 = (params->size * sumset.z - sumset.x * sumset.y) / det;
+  if (!isfinite(response->a0) || !isfinite(response->a1)) {
+    fprintf(stderr, "Nonfinite iterative coefficients\n"); exit(1);
+  }
 
   r_squared(params, dataset, &sumset, response);
 }
