@@ -1,6 +1,6 @@
-add_hecbench_benchmark(
-    NAME bwt
-    MODEL serial
-    SOURCES main.cpp bwt.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(bwt_serial LANGUAGES CXX)
+endif()
+add_executable(bwt-serial main.cpp bwt.cpp)
+target_compile_features(bwt-serial PRIVATE cxx_std_17)

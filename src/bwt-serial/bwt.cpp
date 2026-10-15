@@ -1,4 +1,6 @@
 #include <cstdlib>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -53,6 +55,10 @@ static void reconstruct_sequence(const int *table,
 }
 
 std::pair<std::string, int *> bwt_with_suffix_array(const std::string sequence) {
+  if (sequence.empty()) return std::make_pair(std::string(), (int *)NULL);
+  if (sequence.size() > (size_t(1) << 30)) {
+    throw std::length_error("sequence exceeds source int index range");
+  }
   const int n = (int)sequence.size();
   int table_size = n;
   table_size--;
@@ -68,20 +74,29 @@ std::pair<std::string, int *> bwt_with_suffix_array(const std::string sequence) 
   if (table == NULL || transformed_sequence == NULL) {
     std::free(table);
     std::free(transformed_sequence);
-    return std::make_pair(std::string(), (int *)NULL);
+    throw std::bad_alloc();
   }
 
   const char *sequence_cstr = sequence.c_str();
   generate_table(table, table_size, n);
 
-  for (int k = 2; k <= table_size; k <<= 1) {
+  for (int k = 2; k <= table_size;) {
     for (int j = k >> 1; j > 0; j >>= 1) {
       bitonic_sort_step(table, table_size, j, k, sequence_cstr, n);
     }
+    if (k == table_size) break; // Avoid signed overflow after the last stage.
+    k <<= 1;
   }
   reconstruct_sequence(table, sequence_cstr, transformed_sequence, n);
 
-  std::string transformed(transformed_sequence, n);
+  std::string transformed;
+  try {
+    transformed.assign(transformed_sequence, n);
+  } catch (...) {
+    std::free(transformed_sequence);
+    std::free(table);
+    throw;
+  }
   std::free(transformed_sequence);
   return std::make_pair(transformed, table);
 }

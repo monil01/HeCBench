@@ -1,7 +1,10 @@
-#include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <list>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -29,25 +32,40 @@ static std::string bwt_cpu(const std::string sequence) {
     table[(size_t)i] = i;
   }
 
-  std::sort(table.begin(), table.end(),
+  std::list<int> sorted_table(table.begin(), table.end());
+  sorted_table.sort(
             [sequence_cstr, n](int a, int b) {
               return rotation_less(a, b, sequence_cstr, n);
             });
 
   std::string transformed_sequence;
-  transformed_sequence.resize((size_t)n);
-  for (int i = 0; i < n; ++i) {
-    transformed_sequence[(size_t)i] = sequence_cstr[(n + table[(size_t)i] - 1) % n];
+  for (int index : sorted_table) {
+    transformed_sequence += sequence_cstr[(n + index - 1) % n];
   }
   return transformed_sequence;
 }
 
 int main(int argc, char const *argv[]) {
-  const int N = (argc > 1) ? std::atoi(argv[1]) : 1000000;
-  if (N <= 0) {
-    std::cout << "sequence length must be positive" << std::endl;
+  long parsed = 1000000;
+  if (argc > 2) {
+    std::cerr << "usage: " << argv[0] << " [sequence length]" << std::endl;
     return 1;
   }
+  if (argc == 2) {
+    char *end = NULL;
+    errno = 0;
+    parsed = std::strtol(argv[1], &end, 10);
+    if (errno || end == argv[1] || *end != '\0') {
+      std::cerr << "invalid sequence length" << std::endl;
+      return 1;
+    }
+  }
+  // Keep every source int index, n + rotation - 1, and padded table defined.
+  if (parsed <= 0 || parsed > (1L << 30)) {
+    std::cerr << "sequence length must be in [1, 1073741824]" << std::endl;
+    return 1;
+  }
+  const int N = static_cast<int>(parsed);
 
   std::cout << "running a sample sequence of length " << N << std::endl;
 
@@ -64,6 +82,7 @@ int main(int argc, char const *argv[]) {
   }
   sequence[N] = ETX;
 
+  try {
   auto start = NOW;
   std::string cpu_seq = bwt_cpu(sequence);
   auto cpu_time = std::chrono::duration_cast<std::chrono::milliseconds>(NOW - start);
@@ -80,4 +99,9 @@ int main(int argc, char const *argv[]) {
 
   std::free(sequence);
   return ok ? 0 : 1;
+  } catch (const std::exception &error) {
+    std::free(sequence);
+    std::cerr << "BWT failed: " << error.what() << std::endl;
+    return 1;
+  }
 }
