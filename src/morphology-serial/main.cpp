@@ -1,4 +1,7 @@
 #include "morphology.h"
+#include <cerrno>
+#include <climits>
+#include <cstdint>
 
 void display(unsigned char *img, const int height, const int width)
 {
@@ -18,16 +21,36 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  int hsize = atoi(argv[1]);  // kernel width
-  int vsize = atoi(argv[2]);  // kernel height
-  int width = atoi(argv[3]);  // image width
-  int height = atoi(argv[4]); // image height
-  int repeat = atoi(argv[5]);
+  int values[5];
+  for (int i = 0; i < 5; ++i) {
+    char *end = nullptr;
+    errno = 0;
+    long value = strtol(argv[i + 1], &end, 10);
+    if (errno || end == argv[i + 1] || *end || value <= 0 || value > INT_MAX) {
+      fprintf(stderr, "arguments must be positive ints\n");
+      return 1;
+    }
+    values[i] = (int)value;
+  }
+  int hsize = values[0];
+  int vsize = values[1];
+  int width = values[2];
+  int height = values[3];
+  int repeat = values[4];
+  if (hsize > 64 || vsize > 64 || int64_t(width) * height > INT_MAX - 128) {
+    fprintf(stderr, "kernel sizes must be <=64 and image indexing must fit int\n");
+    return 1;
+  }
 
   unsigned int memSize = width * height * sizeof(unsigned char);
 
   unsigned char* srcImg = (unsigned char*) malloc (memSize);
   unsigned char* tmpImg = (unsigned char*) malloc (memSize);
+  if (!srcImg || !tmpImg) {
+    fprintf(stderr, "allocation failed\n");
+    free(srcImg); free(tmpImg);
+    return 1;
+  }
 
   for (int i = 0; i < height; i++) 
     for (int j = 0; j < width; j++)
@@ -46,11 +69,11 @@ int main(int argc, char* argv[])
     printf("Average kernel execution time (erode): %f (s)\n", (erode_time * 1e-9f) / repeat);
   }
 
-  int s = 0;
+  uint64_t s = 0;
   for (unsigned int i = 0; i < memSize; i++) s += srcImg[i];
   printf("%s\n", s == WHITE ? "PASS" : "FAIL");
 
   free(srcImg);
   free(tmpImg);
-  return 0;
+  return s == WHITE ? 0 : 1;
 }

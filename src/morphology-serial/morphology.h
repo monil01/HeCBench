@@ -23,7 +23,7 @@
 
 inline int roundUp(const int x, const int y)
 {
-    return (x + y - 1) / y; 
+    return x / y + (x % y != 0);
 }
 
 
