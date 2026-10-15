@@ -1,97 +1,46 @@
+#include "axpby.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <climits>
 #include <vector>
-
-struct Tensor {
-  std::vector<float> data;
+#include <exception>
+struct Storage {
+  std::vector<Tensor> tensors;std::vector<float *> gold;
+  ~Storage(){for(auto &t:tensors){std::free(t.x);std::free(t.y);std::free(t.out);}for(float *p:gold)std::free(p);}
 };
-
-static void multi_tensor_axpby(int chunk_size,
-                               std::vector<Tensor>& x,
-                               std::vector<Tensor>& y,
-                               std::vector<Tensor>& out,
-                               float a,
-                               float b)
-{
-  auto start = std::chrono::steady_clock::now();
-
-  for (size_t t = 0; t < x.size(); ++t) {
-    const int n = static_cast<int>(x[t].data.size());
-    for (int chunk = 0; chunk < n; chunk += chunk_size) {
-      int end = chunk + chunk_size;
-      if (end > n) end = n;
-      for (int i = chunk; i < end; ++i) {
-        out[t].data[i] = a * x[t].data[i] + b * y[t].data[i];
-      }
-    }
+static int run(int argc,char **argv){
+  if(argc!=2){std::printf("Usage: %s <number of tensors\n",argv[0]);return 1;}
+  errno=0;char *end=nullptr;long count=std::strtol(argv[1],&end,10);
+  if(errno||end==argv[1]||*end||count<0||count>INT_MAX){std::fprintf(stderr,"number of tensors must be nonnegative source-range integer\n");return 1;}
+  int ntensors=int(count);Storage s;s.tensors.resize(ntensors);s.gold.resize(ntensors,nullptr);
+  std::srand(123);uint64_t words=0;
+  for(int n=0;n<ntensors;n++){
+    Tensor &t=s.tensors[n];t.length=std::rand()%(1024*1024)+1024;words+=t.length;
+    t.x=static_cast<float *>(std::malloc(size_t(t.length)*4));t.y=static_cast<float *>(std::malloc(size_t(t.length)*4));t.out=static_cast<float *>(std::malloc(size_t(t.length)*4));s.gold[n]=static_cast<float *>(std::malloc(size_t(t.length)*4));
+    if(!t.x||!t.y||!t.out||!s.gold[n]){std::fprintf(stderr,"Allocation failed\n");return 1;}
+    // Source draws ALL x values, then ALL y values, never interleaves them.
+    for(int64_t i=0;i<t.length;i++)t.x[i]=std::rand()%t.length;
+    for(int64_t i=0;i<t.length;i++)t.y[i]=std::rand()%t.length;
   }
-
-  auto end = std::chrono::steady_clock::now();
-  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  std::printf("Chunk size %8d | Total execution time of multi_tensor_axpby: %f (us)\n",
-              chunk_size, time * 1e-3f);
+  Capture *capture=capture_open(s.tensors.data(),ntensors);
+  if(!capture){std::fprintf(stderr,"Capture open/input comparison failed\n");return 1;}
+  int noop=0;bool all_ok=true; // Defined diagnostic initialization, not source uninitialized-noop parity.
+  for(int chunk=256;chunk<=1024*1024;chunk*=2){
+    auto start=std::chrono::steady_clock::now();
+    Work work=axpby_kernel(s.tensors.data(),ntensors,chunk,1.f,1.f,-1,noop);
+    auto stop=std::chrono::steady_clock::now();
+    auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(stop-start).count();
+    std::printf("Chunk size %8d | Total execution time of multi_tensor_axpby: %f (us)\n",chunk,ns*1e-3f);
+    axpby_source(s.tensors.data(),ntensors,1.f,1.f,s.gold.data());
+    bool ok=noop==0 && work.valid==words;
+    for(int n=0;n<ntensors&&ok;n++)for(int64_t i=0;i<s.tensors[n].length;i++)if(!std::isfinite(s.tensors[n].out[i])||std::fabs(s.tensors[n].out[i]-s.gold[n][i])>1e-3f){ok=false;break;}
+    if(!capture_outputs(capture,s.tensors.data(),ntensors,chunk,work,noop,ok))ok=false;
+    std::printf("%s\n",ok?"PASS":"FAIL");all_ok=all_ok&&ok;
+  }
+  if(!capture_close(capture))all_ok=false;
+  return all_ok?0:1;
 }
-
-static bool verify(const std::vector<Tensor>& x,
-                   const std::vector<Tensor>& y,
-                   const std::vector<Tensor>& out,
-                   float a,
-                   float b)
-{
-  for (size_t t = 0; t < x.size(); ++t) {
-    for (size_t i = 0; i < x[t].data.size(); ++i) {
-      float ref = a * x[t].data[i] + b * y[t].data[i];
-      if (std::fabs(out[t].data[i] - ref) > 1e-3f) {
-        std::fprintf(stderr,
-                     "mismatch tensor=%zu index=%zu ref=%f got=%f\n",
-                     t, i, ref, out[t].data[i]);
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-int main(int argc, char* argv[])
-{
-  if (argc != 2) {
-    std::printf("Usage: %s <number of tensors\n", argv[0]);
-    return 1;
-  }
-
-  const int max_tensors = std::atoi(argv[1]);
-  if (max_tensors <= 0) {
-    std::fprintf(stderr, "number of tensors must be positive\n");
-    return 1;
-  }
-
-  std::vector<Tensor> x(max_tensors);
-  std::vector<Tensor> y(max_tensors);
-  std::vector<Tensor> out(max_tensors);
-
-  srand(123);
-  for (int n = 0; n < max_tensors; ++n) {
-    int length = rand() % (1024 * 1024) + 1024;
-    x[n].data.resize(length);
-    y[n].data.resize(length);
-    out[n].data.assign(length, 0.0f);
-    for (int i = 0; i < length; ++i) {
-      x[n].data[i] = static_cast<float>(rand() % length);
-      y[n].data[i] = static_cast<float>(rand() % length);
-    }
-  }
-
-  const float a = 1.0f;
-  const float b = 1.0f;
-
-  for (int chunk_size = 256; chunk_size <= 1024 * 1024; chunk_size *= 2) {
-    multi_tensor_axpby(chunk_size, x, y, out, a, b);
-    bool ok = verify(x, y, out, a, b);
-    std::printf("%s\n", ok ? "PASS" : "FAIL");
-    if (!ok) return 2;
-  }
-
-  return 0;
-}
+int main(int argc,char **argv){try{return run(argc,argv);}catch(const std::exception &e){std::fprintf(stderr,"axpby failed: %s\n",e.what());return 1;}}
