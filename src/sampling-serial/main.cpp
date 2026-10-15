@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 /*
  * Copyright (c) 2020-2021, NVIDIA CORPORATION.
  *
@@ -20,6 +19,10 @@
 #include <vector>
 #include <stdlib.h>
 #include <stdio.h>
+#include <algorithm>
+#include <cstdint>
+#include <climits>
+#include <cerrno>
 
 struct Dataset {
   int nrows_exact;
@@ -41,6 +44,14 @@ double LCG_random_double(uint64_t * seed)
   return (double) (*seed) / (double) m;
 }  
 
+// The double conversion can round the largest LCG states to 1.0. Define
+// only that otherwise out-of-bounds index; retain every raw draw unchanged.
+int sampling_index(uint64_t *seed, int ncols)
+{
+  int index = (int)(LCG_random_double(seed) * ncols);
+  return index == ncols ? ncols - 1 : index;
+}
+
 template <typename DataT, typename IdxT>
 void sampled_rows_kernel(const IdxT* nsamples, float* X, const IdxT nrows_X,
                          const IdxT ncols, DataT* background,
@@ -48,14 +59,16 @@ void sampled_rows_kernel(const IdxT* nsamples, float* X, const IdxT nrows_X,
                          const DataT* observation, uint64_t seed) {
   // int tid = tid + bid * blockDim.x;
   // see what k this block will generate
-  int bid = omp_get_team_num();
-  int tid = omp_get_thread_num();
+  const int nthreads = std::min(256, (int)ncols);
+  for (int bid = 0; bid < nrows_X / 2; ++bid) {
 
   int k_blk = nsamples[bid];
 
   // First k threads of block generate samples
+  for (int tid = 0; tid < nthreads; ++tid) {
+  uint64_t lane_seed = seed; // Original by-value seed is private to each lane.
   if (tid < k_blk) {
-    int rand_idx = (int)(LCG_random_double(&seed) * ncols);
+    int rand_idx = sampling_index(&lane_seed, ncols);
 
     // Since X is initialized to 0, we quickly check for collisions (if k_blk << ncols the likelyhood of collisions is low)
     while (1) {
@@ -65,11 +78,14 @@ void sampled_rows_kernel(const IdxT* nsamples, float* X, const IdxT nrows_X,
         X[2 * bid * ncols + rand_idx] = (float)1;
       }
       if (x == 0) break;
-      rand_idx = (int)(LCG_random_double(&seed) * ncols);
+      rand_idx = sampling_index(&lane_seed, ncols);
     }; 
   }
+  }
+  // Original block barrier: finish every atomic selection before scattering.
 
   // Each block processes one row of X. Columns are iterated over by blockDim.x at a time to ensure data coelescing
+  for (int tid = 0; tid < nthreads; ++tid) {
   int col_idx = tid;
   while (col_idx < ncols) {
     // Load the X idx for the current column
@@ -99,7 +115,9 @@ void sampled_rows_kernel(const IdxT* nsamples, float* X, const IdxT nrows_X,
           background[(bg_row_idx) % nrows_background * ncols + col_idx];
       }
     }
-    col_idx += omp_get_num_threads();
+    col_idx += nthreads;
+  }
+  }
   }
 }
 
@@ -109,7 +127,14 @@ int main( int argc, char** argv)
     printf("Usage: %s <repeat>\n", argv[0]);
     return 1;
   }
-  const int repeat = atoi(argv[1]);
+  char *end = nullptr;
+  errno = 0;
+  const long parsed_repeat = strtol(argv[1], &end, 10);
+  if (errno || end == argv[1] || *end || parsed_repeat <= 0 || parsed_repeat > INT_MAX) {
+    fprintf(stderr, "repeat must be a positive int\n");
+    return 1;
+  }
+  const int repeat = (int)parsed_repeat;
 
   int i, j, k;
 
@@ -137,8 +162,16 @@ int main( int argc, char** argv)
       float *X = (float*) malloc (sizeof(float) * nrows_X * params.ncols);
       T* dataset = (T*) malloc (sizeof(T) * nrows_X * params.nrows_background * params.ncols);
 
+      if (!background || !observation || (!nsamples && params.nrows_sampled) || !X || !dataset) {
+        fprintf(stderr, "allocation failed\n");
+        free(background); free(observation); free(nsamples); free(X); free(dataset);
+        return 1;
+      }
+
       // Assign a sentinel value to the observation to check easily later
-      T sent_value = nrows_X * params.nrows_background * params.ncols * 100;
+      // Preserve the original host int32 wrap result, but without signed UB.
+      uint32_t sentinel_bits = uint32_t(nrows_X) * params.nrows_background * params.ncols * 100u;
+      T sent_value = int64_t(sentinel_bits) - (sentinel_bits > INT32_MAX ? 4294967296LL : 0LL);
       for (i = 0; i < params.ncols; i++) {
         observation[i] = sent_value;
       }
@@ -180,8 +213,9 @@ int main( int argc, char** argv)
         if (nblks > 0) {
           {
             {
-              int gid = omp_get_team_num(); 
-              int col = omp_get_thread_num();
+              for (int gid = 0; gid < nblks; ++gid) {
+              for (int tid = 0; tid < nthreads; ++tid) {
+              int col = tid;
               int row = gid * ncols;
       
               while (col < ncols) {
@@ -200,7 +234,9 @@ int main( int argc, char** argv)
                   }
                 }
                 // Increment the column
-                col += omp_get_num_threads();
+                col += nthreads;
+              }
+              }
               }
             }
           }
@@ -229,7 +265,7 @@ int main( int argc, char** argv)
       j = 0;
       int counter;
 
-      for (i = params.nrows_exact * params.ncols; i < nrows_X * params.ncols / 2;
+      for (i = params.nrows_exact * params.ncols; i < nrows_X * params.ncols;
           i += 2 * params.ncols) {
         // check that number of samples is the number indicated by nsamples.
         counter = 0;
@@ -320,6 +356,10 @@ int main( int argc, char** argv)
       free(X);
       free(nsamples);
       free(dataset);
+      if (!test_sampled_X || !test_scatter_exact || !test_scatter_sampled) {
+        fprintf(stderr, "native sampling/scatter check failed\n");
+        return 1;
+      }
     }
 
     printf("Average execution time of kernels: %f (us)\n", (time * 1e-3) / repeat);

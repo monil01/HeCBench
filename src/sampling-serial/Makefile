@@ -11,7 +11,7 @@ program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
