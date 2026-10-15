@@ -1,16 +1,22 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -std=c++11
+CXXFLAGS ?= -O3 -std=c++17 -Wall -fno-lto
 TARGET := main
 
 .PHONY: all run clean
 
 all: $(TARGET)
 
-$(TARGET): main.cpp
-	$(CXX) $(CXXFLAGS) $< -o $@ -lm
+$(TARGET): main.o kernels.o
+	$(CXX) $(CXXFLAGS) $^ -o $@ -fno-lto -lm
+
+%.o: %.cpp kernels.h utils.h reference.h evidence.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+accuracy: accuracy.cpp kernels.o kernels.h utils.h reference.h
+	$(CXX) $(CXXFLAGS) accuracy.cpp kernels.o -o $@ -fno-lto -lm
 
 run: $(TARGET)
-	./$(TARGET) 1
+	./$(TARGET) 100
 
 clean:
 	rm -f $(TARGET) *.o
