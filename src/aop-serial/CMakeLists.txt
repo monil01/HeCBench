@@ -1,8 +1,4 @@
-# aop-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME aop
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(aop_serial LANGUAGES CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)

@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 /* Copyright (c) 2014, NVIDIA CORPORATION. All rights reserved.
  *
    redistribution and use in source and binary forms, with or without
@@ -33,6 +32,10 @@
 #include <random>
 #include <chrono>
 #include <algorithm>
+#include <cerrno>
+#include <climits>
+#include <cstdint>
+#include <string>
 
 #ifdef WITH_FULL_W_MATRIX
 #define R_W_MATRICES_SMEM_SLOTS 15
@@ -48,6 +51,10 @@ typedef struct __attribute__((__aligned__(32)))
   double x, y, z, w;
 }
 double4;
+
+#ifdef AOP_PHASE_AUDIT
+void aopMomentAudit(int,int,double4,const double*);
+#endif
 
 typedef struct __attribute__((__aligned__(32)))
 {
@@ -171,7 +178,7 @@ static inline void assemble_R(int m, double4 &sums, double *smem_svds)
   x0 = x1-c1;
   x0_sq = x0*x0;
   sigma = sum2 - 2.0*c1*sum1 + (m_as_dbl-2.0)*c1*c1;
-  if( abs(sigma) < 1.0e-16 )
+  if( std::abs(sigma) < 1.0e-16 )
     beta = 0.0;
   else
   {
@@ -209,7 +216,7 @@ static inline void assemble_R(int m, double4 &sums, double *smem_svds)
   
   x0 = x2_sq-c4*x2+c5;
   sigma = sum4 - 2.0*c4*sum3 + (c4*c4 + 2.0*c5)*sum2 - 2.0*c4*c5*sum1 + (m_as_dbl-3.0)*c5*c5;
-  if( abs(sigma) < 1.0e-12 )
+  if( std::abs(sigma) < 1.0e-12 )
     beta = 0.0;
   else
   {
@@ -420,9 +427,9 @@ static inline void svd_3x3(int m, double4 &sums, double *smem_svds)
   
   // Invert the diagonal terms and compute V*S^-1.
   
-  double inv_S0 = abs(A00) < 1.0e-12 ? 0.0 : 1.0 / A00;
-  double inv_S1 = abs(A11) < 1.0e-12 ? 0.0 : 1.0 / A11;
-  double inv_S2 = abs(A22) < 1.0e-12 ? 0.0 : 1.0 / A22;
+  double inv_S0 = std::abs(A00) < 1.0e-12 ? 0.0 : 1.0 / A00;
+  double inv_S1 = std::abs(A11) < 1.0e-12 ? 0.0 : 1.0 / A11;
+  double inv_S2 = std::abs(A22) < 1.0e-12 ? 0.0 : 1.0 / A22;
 
   // printf("SVD: timestep=%3d %12.8lf %12.8lf %12.8lf\n", bid, sqrt(A00), sqrt(A11), sqrt(A22));
   
@@ -477,136 +484,49 @@ static inline void svd_3x3(int m, double4 &sums, double *smem_svds)
 
 
 template< int NUM_THREADS_PER_BLOCK, typename Payoff >
-void prepare_svd_kernel(const int numTeams,
-                        int num_paths, 
-                        int min_in_the_money, 
-                        Payoff payoff, 
-                        const double *__restrict paths, 
-                                 int *__restrict all_out_of_the_money, 
-                              double *__restrict svds)
+void prepare_svd_kernel(const int numTeams,int num_paths,int min_in_the_money,
+                        Payoff payoff,const double*paths,int*all_out_of_the_money,double*svds)
 {
-  {
-    // We need to perform a scan to find the first 3 stocks pay off.
-    int scan_input[NUM_THREADS_PER_BLOCK];
-    int scan_output[1+NUM_THREADS_PER_BLOCK];
-
-    // sum reduction
-    double4 lsums;
-    int lsum;
-
-    // Shared buffer for the ouput.
+  for(int bid=0;bid<numTeams;++bid){
+    int scan_input[NUM_THREADS_PER_BLOCK],scan_output[NUM_THREADS_PER_BLOCK+1];
+    int counts[NUM_THREADS_PER_BLOCK]={},found[NUM_THREADS_PER_BLOCK]={};
+    double4 sums[NUM_THREADS_PER_BLOCK]={};double stocks[NUM_THREADS_PER_BLOCK];
     double smem_svds[R_W_MATRICES_SMEM_SLOTS];
-    {
-      int lid = omp_get_thread_num();
-      int bid = omp_get_team_num();
-
-      // Each block works on a single timestep. 
-      const int timestep = bid;
-      // The timestep offset.
-      const int offset = timestep * num_paths;
-
-      // Sums.
-      int m = 0;
-      double4 sums = { 0.0, 0.0, 0.0, 0.0 };
-
-      // Initialize the shared memory. DBL_MAX is a marker to specify that the value is invalid.
-      if( lid < R_W_MATRICES_SMEM_SLOTS )
-        smem_svds[lid] = 0.0;
-
-      // Have we already found our 3 first paths which pay off.
-      int found_paths = 0;
-
-      // Iterate over the paths.
-      for( int path = lid ; path < num_paths ; path += NUM_THREADS_PER_BLOCK )
-      {
-        // Load the asset price to determine if it pays off.
-        double S = paths[offset + path];
-
-        // Check if it pays off.
-        const int in_the_money = payoff.is_in_the_money(S);
-
-        // Try to check if we have found the 3 first stocks.
-        scan_input[lid] = in_the_money;
-        if (lid == 0) {
-          scan_output[0] = 0;
-          for (int i = 1; i <= NUM_THREADS_PER_BLOCK; i++) 
-            scan_output[i] = scan_output[i-1]+scan_input[i-1];
-        }
-        const int partial_sum = scan_output[lid];
-        const int total_sum = scan_output[NUM_THREADS_PER_BLOCK];
-
-        if( found_paths < 3 )
-        {
-          if( in_the_money && found_paths + partial_sum < 3 )
-            smem_svds[found_paths + partial_sum] = S;
-          found_paths += total_sum;
-        }
-
-        // Early continue if no item pays off.
-        if (lid == 0) lsum = 0;
-
-        lsum |= in_the_money;
-
-        if (lsum == 0) continue;
-        
-        // Update the number of payoff items.
-        m += in_the_money;
-
-        // The "normalized" value.
-        double x = 0.0, x_sq = 0.0;
-        if( in_the_money )
-        {
-          x = S;
-          x_sq = S*S;
-        }
-
-        // Compute the 4 sums.
-        sums.x += x;
-        sums.y += x_sq;
-        sums.z += x_sq*x;
-        sums.w += x_sq*x_sq;
+    for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid)if(lid<R_W_MATRICES_SMEM_SLOTS)smem_svds[lid]=0;
+    const int offset=bid*num_paths;
+    for(int base=0;base<num_paths;base+=NUM_THREADS_PER_BLOCK){
+      // Every lane publishes its predicate before the original exclusive scan.
+      for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid){
+        int path=base+lid;stocks[lid]=path<num_paths?paths[offset+path]:0;
+        scan_input[lid]=path<num_paths&&payoff.is_in_the_money(stocks[lid]);
       }
-
-      // Compute the final reductions.
-      if (lid == 0) lsum = 0;
-
-      lsum += m;
-
-
-      int not_enough_paths = 0;
-      // Do we all exit?
-      if (lid == 0 && lsum < min_in_the_money)
-        not_enough_paths = 1;
-      
-      // Early exit if no path is in the money.
-      if( not_enough_paths )
-      {
-        if( lid == 0 )
-          all_out_of_the_money[bid] = 1;
-      } 
-      else
-      {
-        // Compute the final reductions.
-
-        if (lid == 0) lsums = {0.0, 0.0, 0.0, 0.0};
-
-        lsums.x += sums.x;
-
-        lsums.y += sums.y;
-
-        lsums.z += sums.z;
-        
-        
-        // The 1st thread has everything he needs to build R from the QR decomposition.
-        if( lid == 0 )
-          svd_3x3(lsum, lsums, smem_svds);
-
-
-        // Store the final results.
-        if( lid < R_W_MATRICES_SMEM_SLOTS )
-          svds[16*bid + lid] = smem_svds[lid];
+      scan_output[0]=0;
+      for(int i=1;i<=NUM_THREADS_PER_BLOCK;++i)scan_output[i]=scan_output[i-1]+scan_input[i-1];
+      for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid)if(found[lid]<3){
+        if(scan_input[lid]&&found[lid]+scan_output[lid]<3)smem_svds[found[lid]+scan_output[lid]]=stocks[lid];
+        found[lid]+=scan_output[NUM_THREADS_PER_BLOCK];
+      }
+      int any=0;for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid)any|=scan_input[lid];
+      if(any==0)continue;
+      for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid){
+        counts[lid]+=scan_input[lid];
+        double x=0,x_sq=0;if(scan_input[lid]){x=stocks[lid];x_sq=x*x;}
+        sums[lid].x+=x;sums[lid].y+=x_sq;sums[lid].z+=x_sq*x;sums[lid].w+=x_sq*x_sq;
       }
     }
+    int count=0;for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid)count+=counts[lid];
+    // The source intention is a uniform group exit after the count barrier.
+    if(count<min_in_the_money){all_out_of_the_money[bid]=1;continue;}
+    double4 total={0,0,0,0};
+    for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid){
+      total.x+=sums[lid].x;total.y+=sums[lid].y;total.z+=sums[lid].z;
+      total.w+=sums[lid].w; // Present in CUDA; accidentally omitted in OMP.
+    }
+#ifdef AOP_PHASE_AUDIT
+    aopMomentAudit(bid,count,total,smem_svds);
+#endif
+    svd_3x3(count,total,smem_svds);
+    for(int lid=0;lid<NUM_THREADS_PER_BLOCK;++lid)if(lid<R_W_MATRICES_SMEM_SLOTS)svds[16*bid+lid]=smem_svds[lid];
   }
 }
 
@@ -619,6 +539,8 @@ void compute_beta_kernel(int num_paths,
                          const int *__restrict all_out_of_the_money,
                          double *__restrict beta)
 {
+  // CUDA partial/final beta kernels overwrite these each timestep, including skip.
+  beta[0]=beta[1]=beta[2]=0.0;
   // Early exit if needed.
   if( *all_out_of_the_money == 0) {
 
@@ -935,8 +857,34 @@ static double black_scholes_merton_call(double T, double K, double S0, double r,
   return S0*my_normcdf(d1) - K*std::exp(-r*T)*my_normcdf(d2);
 }
 
+static bool argumentSyntax(int argc,char**argv){
+  for(int i=1;i<argc;++i){
+    if(!strcmp(argv[i],"-call"))continue;
+    bool integer=!strcmp(argv[i],"-timesteps")||!strcmp(argv[i],"-paths")||!strcmp(argv[i],"-runs");
+    bool real=!strcmp(argv[i],"-T")||!strcmp(argv[i],"-S0")||!strcmp(argv[i],"-K")||!strcmp(argv[i],"-r")||!strcmp(argv[i],"-sigma");
+    if((!integer&&!real)||i+1>=argc)return false;
+    const char*value=argv[++i];char*end=nullptr;errno=0;
+    if(integer){long n=strtol(value,&end,10);if(errno||!value[0]||*end||n<1||n>INT_MAX)return false;}
+    else{double n=strtod(value,&end);if(errno||!value[0]||*end||!std::isfinite(n))return false;}
+  }
+  return true;
+}
+static bool captureRun(const char*prefix,int run,int runs,int steps,int paths,bool put,
+                       const double*parameters,double price,const double*samples,const double*values,const double*svds,const int*flags){
+  if(!prefix)return true;
+  std::string path=std::string(prefix)+"."+std::to_string(run)+".bin";FILE*f=fopen(path.c_str(),"wb");if(!f)return false;
+  uint32_t header[8]={0x414f5031u,uint32_t(run),uint32_t(runs),uint32_t(steps),uint32_t(paths),uint32_t(put),uint32_t(R_W_MATRICES_SMEM_SLOTS),0};
+  size_t cells=size_t(steps)*paths;
+  bool ok=fwrite(header,sizeof(header),1,f)==1&&fwrite(parameters,sizeof(double),7,f)==7&&fwrite(&price,sizeof(double),1,f)==1&&
+    fwrite(samples,sizeof(double),cells,f)==cells&&fwrite(values,sizeof(double),cells,f)==cells&&
+    fwrite(svds,sizeof(double),16*steps,f)==size_t(16*steps)&&fwrite(flags,sizeof(int),steps,f)==size_t(steps);
+  if(fclose(f))ok=false;
+  return ok;
+}
+
 int main(int argc, char **argv)
 {
+  if(!argumentSyntax(argc,argv)){fprintf(stderr,"Invalid/missing AOP argument\n");return 1;}
   const int MAX_GRID_SIZE = 2048;
   
   // Simulation parameters.
@@ -982,6 +930,13 @@ int main(int argc, char **argv)
     }
   }
 
+  if(num_timesteps<1||num_paths<1||num_runs<1||T<=0||S0<=0||K<=0||sigma<=0||num_paths>INT_MAX/1024||
+      int64_t(num_paths)*1024*num_timesteps>INT_MAX){fprintf(stderr,"Unsupported AOP dimensions/positive model parameters\n");return 1;}
+  double step_dt=T/num_timesteps;
+  double up=exp(sigma*sqrt(step_dt)),down=exp(-sigma*sqrt(step_dt)),growth=exp(r*step_dt);
+  double probability=(growth-down)/(up-down);
+  if(!std::isfinite(probability)||probability<0||probability>1){fprintf(stderr,"Unsupported source binomial probability domain\n");return 1;}
+
   // Print the arguments.
   printf("==============\n");
   printf("Num Timesteps         : %d\n",  num_timesteps);
@@ -1011,7 +966,7 @@ int main(int argc, char **argv)
   double *h_paths = (double*) malloc (num_timesteps*num_paths*sizeof(double));
 
   // keep intermediate SVD matrices.
-  double *h_svds = (double*) malloc (16*num_timesteps*sizeof(double));
+  double *h_svds = (double*) calloc (16*num_timesteps,sizeof(double));
 
   // flag timesteps where no path is in the money.
   int *h_all_out_of_the_money = (int*) malloc (num_timesteps*sizeof(int));
@@ -1020,12 +975,16 @@ int main(int argc, char **argv)
   int max_temp_storage = 4*MAX_GRID_SIZE;
   double *h_temp_storage = (double*) malloc (max_temp_storage*sizeof(double));
 
+  if(!h_samples||!h_paths||!h_svds||!h_all_out_of_the_money||!h_temp_storage){
+    free(h_samples);free(h_paths);free(h_svds);free(h_all_out_of_the_money);free(h_temp_storage);
+    fprintf(stderr,"Allocation failed\n");return 1;}
+
   // The discounted payoffs are the last column.
   //double *h_cashflows = h_paths + (num_timesteps-1)*num_paths;
 
 {
   // The price on the host.
-  double h_price;
+  double h_price=0;
 
   // time the do_run function
   float total_elapsed_time = 0;
@@ -1071,10 +1030,19 @@ int main(int argc, char **argv)
     const float elapsed_time =
        std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
     total_elapsed_time += elapsed_time;
+    // Reject unsupported nonfinite source QR/trajectory states, outside timing.
+    bool finite_state=std::isfinite(h_price);
+    for(int t=0;t<num_timesteps-1;++t)if(!h_all_out_of_the_money[t])
+      for(int slot=0;slot<R_W_MATRICES_SMEM_SLOTS;++slot)finite_state=finite_state&&std::isfinite(h_svds[16*t+slot]);
+    for(int i=0;i<num_timesteps*num_paths;++i)finite_state=finite_state&&std::isfinite(h_paths[i]);
+    if(!finite_state){free(h_samples);free(h_paths);free(h_svds);free(h_all_out_of_the_money);free(h_temp_storage);fprintf(stderr,"Unsupported nonfinite source QR/path state\n");return 1;}
+    double parameters[7]={T,S0,K,r,sigma,dt,probability};
+    if(!captureRun(getenv("AOP_CAPTURE"),run,num_runs,num_timesteps,num_paths,price_put,parameters,h_price,h_samples,h_paths,h_svds,h_all_out_of_the_money)){
+      free(h_samples);free(h_paths);free(h_svds);free(h_all_out_of_the_money);free(h_temp_storage);fprintf(stderr,"Capture failed\n");return 1;}
   }
 
   printf("==============\n");
-  printf("GPU Longstaff-Schwartz: %.8lf\n", h_price);
+  printf("Serial Longstaff-Schwartz: %.8lf\n", h_price);
   
   double price = 0.0;
 
@@ -1098,7 +1066,7 @@ int main(int argc, char **argv)
   printf("==============\n");
 
   // Release memory
-  free(h_samples);
+  free(h_samples);free(h_paths);free(h_svds);free(h_all_out_of_the_money);free(h_temp_storage);
   }
 
   return 0;
