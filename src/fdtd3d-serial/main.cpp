@@ -12,6 +12,12 @@
 
 #include <iostream>
 #include <iomanip>
+#include <string>
+#include <cerrno>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "FDTD3dReference.h"
 #include "FDTD3dGPU.h"
 #include "shrUtils.h"
@@ -21,8 +27,25 @@
 bool runTest(int argc, const char **argv);
 void showHelp(const int argc, const char **argv);
 
+static bool validArguments(int argc,char**argv){
+  for(int i=1;i<argc;++i){std::string arg=argv[i];
+    if(arg.size()<2||arg[0]!='-')return false;
+    arg.erase(0,arg[1]=='-'?2:1);
+    if(arg=="help"||arg=="noprompt"||arg=="qatest")continue;
+    size_t split=arg.find('=');if(split==std::string::npos)return false;
+    std::string name=arg.substr(0,split),value=arg.substr(split+1);char*end=nullptr;
+    errno=0;long number=strtol(value.c_str(),&end,10);
+    if(errno||value.empty()||*end||number<1||number>INT_MAX)return false;
+    if(name=="radius"){if(number!=k_radius_default)return false;}
+    else if(name=="dimx"||name=="dimy"||name=="dimz"){if(number<k_dim_min||number>k_dim_max)return false;}
+    else if(name!="timesteps")return false;
+  }
+  return true;
+}
+
 int main(int argc, char **argv)
 {
+  if(!validArguments(argc,argv)){fprintf(stderr,"Invalid FDTD option/dimension; radius4 only, positive timesteps required\n");return 1;}
   // Check help flag
   if (shrCheckCmdLineFlag(argc, (const char **)argv, "help")) {
     shrLog("Displaying help on console\n");
@@ -60,10 +83,10 @@ bool runTest(int argc, const char **argv)
 {
   bool ok = true;
 
-  float *host_output;
-  float *device_output;
-  float *input;
-  float *coeff;
+  float *host_output=nullptr;
+  float *device_output=nullptr;
+  float *input=nullptr;
+  float *coeff=nullptr;
 
   int defaultDim;
   int dimx;
@@ -129,6 +152,7 @@ bool runTest(int argc, const char **argv)
     if (shrGetCmdLineArgumentstr(argc, argv, "dimx", &dim))
     {
       dimx = (int)atoi(dim);
+      free(dim);dim=nullptr;
       if (dimx < k_dim_min || dimx > k_dim_max)
       {
         shrLogEx(LOGBOTH | ERRORMSG, -1001, STDERROR);
@@ -143,6 +167,7 @@ bool runTest(int argc, const char **argv)
     if (shrGetCmdLineArgumentstr(argc, argv, "dimy", &dim))
     {
       dimy = (int)atoi(dim);
+      free(dim);dim=nullptr;
       if (dimy < k_dim_min || dimy > k_dim_max)
       {
         shrLogEx(LOGBOTH | ERRORMSG, -1002, STDERROR);
@@ -157,6 +182,7 @@ bool runTest(int argc, const char **argv)
     if (shrGetCmdLineArgumentstr(argc, argv, "dimz", &dim))
     {
       dimz = (int)atoi(dim);
+      free(dim);dim=nullptr;
       if (dimz < k_dim_min || dimz > k_dim_max)
       {
         shrLogEx(LOGBOTH | ERRORMSG, -1003, STDERROR);
@@ -174,7 +200,8 @@ bool runTest(int argc, const char **argv)
     if (shrGetCmdLineArgumentstr(argc, argv, "timesteps", &dim))
     {
       timesteps = (int)atoi(dim);
-      if (timesteps < k_timesteps_min || radius >= k_timesteps_max)
+      free(dim);dim=nullptr;
+      if (timesteps < k_timesteps_min)
       {
         shrLogEx(LOGBOTH | ERRORMSG, -1005, STDERROR);
         shrLog("\ttimesteps out of range (%d requested, must be between %d and %d), see header files for details.\n", timesteps, k_timesteps_min, k_timesteps_max);
@@ -287,12 +314,20 @@ bool runTest(int argc, const char **argv)
     ok = compareData(device_output, host_output, dimx, dimy, dimz, radius, tolerance);
   }
 
-  if (ok)
-  {
-    if (input) free(input);
-    if (coeff) free(coeff);
-    if (host_output) free(host_output);
-    if (device_output) free(device_output);
+  if(ok){
+    if(const char*prefix=getenv("FDTD_DUMP")){
+      std::string path=std::string(prefix)+".bin";FILE*f=fopen(path.c_str(),"wb");
+      if(!f)ok=false;
+      else{
+        uint32_t h[8]={0x46445431u,uint32_t(dimx),uint32_t(dimy),uint32_t(dimz),uint32_t(radius),uint32_t(timesteps),uint32_t(volumeSize),uint32_t(radius+1)};
+        bool written=fwrite(h,sizeof(h),1,f)==1&&fwrite(coeff,sizeof(float),radius+1,f)==size_t(radius+1)&&
+          fwrite(input,sizeof(float),volumeSize,f)==volumeSize&&fwrite(host_output,sizeof(float),volumeSize,f)==volumeSize&&
+          fwrite(device_output,sizeof(float),volumeSize,f)==volumeSize;
+        if(fclose(f))written=false;
+        if(!written)ok=false;
+      }
+    }
   }
+  free(input);free(coeff);free(host_output);free(device_output);
   return ok;
 }

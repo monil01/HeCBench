@@ -11,6 +11,7 @@
 
 
 #include "shrUtils.h"
+#include <cmath>
 #include "FDTD3dReference.h"
 
 void generateRandomData(float *data, const int dimx, const int dimy, const int dimz, const float lowerBound, const float upperBound)
@@ -151,12 +152,13 @@ bool compareData(const float *output, const float *reference, const int dimx, co
         if (ix >= 0 && ix < dimx && iy >= 0 && iy < dimy && iz >= 0 && iz < dimz)
         {
           // Determine the absolute difference
-          float difference = abs(*reference - *output);
+          if(!std::isfinite(*reference)||!std::isfinite(*output))return false;
+          float difference = std::fabs(*reference - *output);
           float error;
 
           // Determine the relative error
           if (*reference != 0)
-            error = difference / *reference;
+            error = difference / std::fabs(*reference);
           else
             error = difference;
 
