@@ -1,0 +1,21 @@
+#pragma once
+void postprocess (
+  const float *__restrict cls_input,
+        float *__restrict box_input,
+  const float *__restrict dir_cls_input,
+  const float *__restrict anchors,
+  const float *__restrict anchor_bottom_heights,
+        float *__restrict bndbox_output,
+        float *__restrict score_output,
+        int *__restrict object_counter,
+  const float min_x_range,
+  const float max_x_range,
+  const float min_y_range,
+  const float max_y_range,
+  const int feature_x_size,
+  const int feature_y_size,
+  const int num_anchors,
+  const int num_classes,
+  const int num_box_values,
+  const float score_thresh,
+  const float dir_offset);
