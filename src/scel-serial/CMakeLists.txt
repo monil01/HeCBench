@@ -1,6 +1,12 @@
-add_hecbench_benchmark(
-    NAME scel
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(scel_serial LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_executable(main main.cpp kernel.cpp functions.cpp reference.cpp capture.cpp)
+add_executable(accuracy accuracy.cpp kernel.cpp functions.cpp reference.cpp)
+foreach(t main accuracy)
+  target_compile_options(${t} PRIVATE -Wall -Wextra -fno-lto)
+  target_link_libraries(${t} PRIVATE m)
+endforeach()
+enable_testing()
+add_test(NAME source_math_fixtures COMMAND accuracy)

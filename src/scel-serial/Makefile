@@ -4,10 +4,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source = main.cpp
+source = main.cpp kernel.cpp functions.cpp reference.cpp capture.cpp
 obj = $(source:.cpp=.o)
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../scel-cuda
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-lto
 LDFLAGS =
 
 ifeq ($(DEBUG),yes)
@@ -24,11 +24,14 @@ $(program): $(obj)
 
 all: $(program)
 
-%.o: %.cpp ../scel-cuda/reference.h
+%.o: %.cpp kernel.h functions.h reference.h capture.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) accuracy $(obj)
+
+accuracy: accuracy.cpp kernel.cpp functions.cpp reference.cpp kernel.h functions.h reference.h
+	$(CC) $(CFLAGS) accuracy.cpp kernel.cpp functions.cpp reference.cpp -o $@ $(LDFLAGS)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 400 400 10
+	$(LAUNCHER) ./$(program) 2048 50176 100
