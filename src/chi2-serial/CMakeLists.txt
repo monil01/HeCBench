@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME chi2
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+project(chi2_serial LANGUAGES CXX)
+add_executable(chi2-serial main.cpp chi2.cpp capture.cpp)
+add_executable(chi2-serial-check check.cpp source_cpu.cpp chi2.cpp capture.cpp)
+foreach(target chi2-serial chi2-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off)
+endforeach()
+enable_testing()
+add_test(NAME chi2-bounded COMMAND chi2-serial-check)

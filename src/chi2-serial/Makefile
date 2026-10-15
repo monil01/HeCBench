@@ -4,10 +4,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source = main.cpp
+source = main.cpp chi2.cpp capture.cpp
 obj = $(source:.cpp=.o)
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../chi2-cuda
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -ffp-contract=off
 LDFLAGS =
 
 ifeq ($(DEBUG),yes)
@@ -24,11 +24,16 @@ $(program): $(obj)
 
 all: $(program)
 
-%.o: %.cpp ../chi2-cuda/reference.h
+%.o: %.cpp chi2.hpp reference.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 400 4000 200 200 1 10
+	$(LAUNCHER) ./$(program) 4000 400000 2000 2000 256 1000
+
+check: check.cpp source_cpu.cpp chi2.cpp capture.cpp chi2.hpp reference.h
+	$(CC) $(CFLAGS) check.cpp source_cpu.cpp chi2.cpp capture.cpp -o $@
+
+.PHONY: all run clean
