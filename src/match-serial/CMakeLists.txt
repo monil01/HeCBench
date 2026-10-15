@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(match_serial LANGUAGES C CXX)
+add_executable(main main.cpp match_kernels.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(main PRIVATE -ffp-contract=off)
+endif()
