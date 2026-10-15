@@ -6,6 +6,7 @@
 #include <sstream>
 #include <fstream>
 #include <iomanip>
+#include <stdexcept>
 
 using namespace std;
 
@@ -177,7 +178,7 @@ void OptionParser::print() const {
 
 long long OptionParser::getOptionInt(const string &name) const {
 
-   long long retVal;
+   long long retVal = 0;
 
     OptionMap::const_iterator iter = optionMap.find( name );
    if (iter == optionMap.end()) {
@@ -186,7 +187,8 @@ long long OptionParser::getOptionInt(const string &name) const {
    }
 
    stringstream ss(iter->second.value);
-   ss >> retVal;
+   if (!(ss >> retVal) || !(ss >> std::ws).eof())
+       throw std::invalid_argument("Invalid integer option: " + name);
 
    return retVal;
 
@@ -194,7 +196,7 @@ long long OptionParser::getOptionInt(const string &name) const {
 
 float OptionParser::getOptionFloat(const string &name) const {
 
-   float retVal;
+   float retVal = 0;
 
     OptionMap::const_iterator iter = optionMap.find( name );
    if (iter == optionMap.end()) {
@@ -203,7 +205,8 @@ float OptionParser::getOptionFloat(const string &name) const {
    }
 
    stringstream ss(iter->second.value);
-   ss >> retVal;
+   if (!(ss >> retVal) || !(ss >> std::ws).eof())
+       throw std::invalid_argument("Invalid floating option: " + name);
 
    return retVal;
 }

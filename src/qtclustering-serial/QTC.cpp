@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,6 +6,7 @@
 #include <sstream>
 #include <iostream>
 #include <fstream>
+#include <stdexcept>
 #include "tuningParameters.h"
 #include "QTC.h"
 #include "OptionParser.h"
@@ -19,6 +19,12 @@
 using namespace std;
 
 #include "kernels_compact_storage.h"
+
+// Optional exact-state capture, outside each original timed region.
+static void capture_write(FILE *file, const void *data, size_t bytes) {
+  if (file && fwrite(data, 1, bytes, file) != bytes)
+    throw std::runtime_error("QTC capture write failed");
+}
 
 // ****************************************************************************
 // Function: addBenchmarkSpecOptions
@@ -163,6 +169,8 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
 
   point_count = op.getOptionInt("PointCount");
   threshold = op.getOptionFloat("Threshold");
+  if (!std::isfinite(threshold) || threshold <= 0 || !std::isfinite(threshold*threshold))
+    throw std::invalid_argument("Threshold must be finite and positive with finite square");
   save_clusters = op.getOptionBool("SaveOutput");
   be_verbose = op.getOptionBool("Verbose");
 
@@ -190,7 +198,7 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
       break;
     default:
       fprintf( stderr, "unsupported size %d given; terminating\n", def_size );
-      return;
+      throw std::invalid_argument("unsupported size");
   }
 
   cwrank = comm_get_rank();
@@ -220,7 +228,10 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
   comm_broadcast ( dist_source, dst_matrix_elems, COMM_TYPE_FLOAT, 0);
   comm_broadcast ( indr_mtrx_host, point_count*max_degree, COMM_TYPE_INT, 0);
 
-  assert( max_degree > 0 );
+  if (max_degree <= 0) {
+    free(pnts); free(dist_source); free(indr_mtrx_host);
+    throw std::invalid_argument("Threshold generated no compact neighbors");
+  }
 
   calculate_participants(point_count, node_count, cwrank, &thread_block_count, &total_thread_block_count, &active_node_count);
 
@@ -267,19 +278,20 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
     printf("compute degrees\n");
     //compute_degrees<<<grid2D(thread_block_count), tpb>>>((int *)indr_mtrx, (int *)degrees, point_count, max_degree);
 
-    {
-      {
-        int curThreadCount = omp_get_num_threads();
-        int tid = omp_get_thread_num();
-        int tblock_id = omp_get_team_num();
-        int TB_count = omp_get_num_teams();
+    for (int tblock_id=0; tblock_id<thread_block_count; ++tblock_id) {
+      for (int tid=0; tid<tpb; ++tid) {
+        int curThreadCount = tpb;
+        int TB_count = thread_block_count;
         int local_point_count = (point_count+TB_count-1)/TB_count;
         int starting_point = tblock_id * local_point_count;
         int offset =  starting_point*max_degree;
+        if (starting_point >= (int)point_count) continue;
         int *indr = &indr_mtrx_host[offset];
         int *degree = &degrees[starting_point];
 
         // The last threadblock might end up with less points.
+        // This bounds check exists in the original CUDA compute_degrees.
+        local_point_count = MIN(local_point_count, (int)point_count-starting_point);
         for(int i=0; i+tid < local_point_count; i+=curThreadCount){
           int cnt = 0;
           for(int j=0; j < max_degree; j++){
@@ -292,10 +304,19 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
       }
     }
 
-    const char *sizeStr;
-    stringstream ss;
-    ss << "PointCount=" << (long)point_count;
-    sizeStr = strdup(ss.str().c_str());
+    FILE *capture = NULL;
+    const char *capture_path = getenv("QTC_CAPTURE");
+    if (capture_path) {
+      capture = fopen(capture_path, "wb");
+      if (!capture) throw std::runtime_error("QTC capture open failed");
+    }
+    int capture_header[2]={(int)point_count,max_degree};
+    capture_write(capture,capture_header,sizeof(capture_header));
+    capture_write(capture,&threshold,sizeof(threshold));
+    capture_write(capture,pnts,2*point_count*sizeof(float));
+    capture_write(capture,indr_mtrx_host,dst_matrix_elems*sizeof(int));
+    capture_write(capture,dist_source,dst_matrix_elems*sizeof(float));
+    capture_write(capture,degrees,point_count*sizeof(int));
 
     // The names of the saved outputs, if enabled, are "p", "p_seeds", and "p."
     if( 0 == cwrank ){
@@ -348,15 +369,13 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
       //max_degree, threshold, cwrank, active_node_count,
       //total_thread_block_count);
 
-      {
+      for (int tblock_id=0; tblock_id<thread_block_count; ++tblock_id) {
         float dist_array[THREADSPERBLOCK];
         int point_index_array[THREADSPERBLOCK];
         {
           int max_cardinality = -1;
           int max_cardinality_index;
 
-          int tid = omp_get_thread_num();
-          int tblock_id = omp_get_team_num();
           char *Ai_mask_ptr = &Ai_mask[tblock_id * max_point_count];
           float *dist_to_clust_ptr = &dist_to_clust[tblock_id * max_degree];
           int base_offset = tblock_id*node_count + cwrank;
@@ -384,7 +403,7 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
           // since only three elements per block go to the global memory, the offset is:
           int card_offset = tblock_id*2;
           // only one thread needs to write into the global memory since they all have the same information.
-          if( 0 == tid ){
+          {
             cardnl[card_offset] = max_cardinality;
             cardnl[card_offset+1] = max_cardinality_index;
           }
@@ -393,10 +412,13 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
 
       auto end = std::chrono::steady_clock::now();
       qtc_time += std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+      int stage_header[2]={(int)point_count,thread_block_count};
+      capture_write(capture,stage_header,sizeof(stage_header));
+      capture_write(capture,cardnl,2*thread_block_count*sizeof(int));
 
 #ifdef DEBUG
       printf("iteration %d: cardinalities\n", iter);
-      for (int i = 0; i < 576*2; i++)
+      for (int i = 0; i < thread_block_count*2; i++)
         printf("%d %d\n", i, cardnl[i]);
 #endif
 
@@ -441,61 +463,35 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
 
       {
         int tmp_pnts[THREADSPERBLOCK];
-        int cnt_sh;
-        bool flag_sh;
+        int cnt_sh=0;
         float dist_array[THREADSPERBLOCK];
         int point_index_array[THREADSPERBLOCK];
-        {
-          int cnt;
-          int tid = omp_get_thread_num();
-          int curThreadCount = omp_get_num_threads();
-          int degree = degrees[winner_index];
-
-          generate_candidate_cluster_compact_storage( 
-              dist_array, point_index_array,
-              winner_index, degree, Ai_mask,
-              dist_source,
-              clustered_pnts_mask,
-              indr_mtrx_host,
-              dist_to_clust,
-              point_count, max_point_count, max_degree, 
-              result, threshold);
-
-
-          if( 0 == tid ){
-            cnt_sh = 0;
-            flag_sh = false;
-          }
-
-          for(int i = 0; i+tid < point_count; i+=curThreadCount){
-            // Have all threads make a coalesced read of contiguous global memory and copy the points assuming they are all good.
-            tmp_pnts[tid] = ungrpd_pnts_indr_host[i+tid];
-            int pnt = tmp_pnts[tid];
-            // If a point is bad (which should not happen very often), raise a global flag so that thread zero fixes the problem.
-            if( 1 == Ai_mask[pnt] ){
-              flag_sh = true;
-              tmp_pnts[tid] = INVALID_POINT_MARKER;
-            }else{
-              ungrpd_pnts_indr_host[cnt_sh+tid] = pnt;
-            }
-
-
-            if( 0 == tid ){
-              if( flag_sh ){
-                cnt = cnt_sh;
-                for(int j = 0; (j < curThreadCount) && (i+j < point_count); j++ ){
-                  if( INVALID_POINT_MARKER != tmp_pnts[j] ){
-                    ungrpd_pnts_indr_host[cnt] = tmp_pnts[j];
-                    cnt++;
-                  }
-                }
-                cnt_sh = cnt;
-              }else{
-                cnt_sh += curThreadCount;
-              }
-              flag_sh  = false;
+        const int curThreadCount=tpb;
+        generate_candidate_cluster_compact_storage(
+            dist_array,point_index_array,winner_index,degrees[winner_index],
+            Ai_mask,dist_source,clustered_pnts_mask,indr_mtrx_host,dist_to_clust,
+            point_count,max_point_count,max_degree,result,threshold);
+        // Preserve source chunked stable compaction. Read every lane before
+        // thread-zero repairs a chunk, preventing in-place read/write hazards.
+        for (int i=0; i<(int)point_count; i+=curThreadCount) {
+          bool flag_sh=false;
+          for (int tid=0; tid<curThreadCount && i+tid<(int)point_count; ++tid) {
+            int pnt=ungrpd_pnts_indr_host[i+tid];
+            tmp_pnts[tid]=pnt;
+            if (Ai_mask[pnt]==1) {
+              flag_sh=true;
+              tmp_pnts[tid]=INVALID_POINT_MARKER;
+            } else {
+              ungrpd_pnts_indr_host[cnt_sh+tid]=pnt;
             }
           }
+          if (flag_sh) {
+            int cnt=cnt_sh;
+            for (int j=0; j<curThreadCount && i+j<(int)point_count; ++j)
+              if (tmp_pnts[j]!=INVALID_POINT_MARKER)
+                ungrpd_pnts_indr_host[cnt++]=tmp_pnts[j];
+            cnt_sh=cnt;
+          } else cnt_sh+=curThreadCount;
         }
       }
 
@@ -523,9 +519,8 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
 
       //update_clustered_pnts_mask<<<grid2D(1), tpb>>>((char *)clustered_pnts_mask, (char *)Ai_mask, max_point_count);
       {
-        {
-          int tid = omp_get_thread_num();
-          int curThreadCount = omp_get_num_threads();
+        for (int tid=0; tid<tpb; ++tid) {
+          int curThreadCount = tpb;
 
           // If a point is part of the latest winner cluster, then it should be marked as
           // clustered for the future iterations. Otherwise it should be left as it is.
@@ -537,6 +532,11 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
 
       end = std::chrono::steady_clock::now();
       update_time += std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+      int selected[2]={winner_index,max_card};
+      capture_write(capture,selected,sizeof(selected));
+      capture_write(capture,result,max_card*sizeof(int));
+      capture_write(capture,ungrpd_pnts_indr_host,(point_count-max_card)*sizeof(int));
+      capture_write(capture,clustered_pnts_mask,max_point_count*sizeof(char));
 
       point_count -= max_card;
 
@@ -545,6 +545,7 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
     if( save_clusters ){
       seeds_out.close();
     }
+    if (capture && fclose(capture)!=0) throw std::runtime_error("QTC capture close failed");
 
     if( cwrank == 0){
       cout << "QTC is complete. Clustering iteration count: " << iter << std::endl;
@@ -566,6 +567,7 @@ void QTC(const string& name, OptionParser& op, int matrix_type){
   free(Ai_mask);
   free(dist_to_clust);
   free(clustered_pnts_mask);
+  free(pnts);
 
   return;
 }
