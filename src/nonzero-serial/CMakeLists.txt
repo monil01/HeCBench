@@ -1,1 +1,8 @@
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(nonzero_serial LANGUAGES CXX)
+endif()
 add_executable(nonzero-serial main.cpp)
+target_compile_features(nonzero-serial PRIVATE cxx_std_17)
+add_executable(nonzero-accuracy accuracy.cpp)
+target_compile_features(nonzero-accuracy PRIVATE cxx_std_17)

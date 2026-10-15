@@ -4,14 +4,50 @@
 #include <cstdlib>
 #include <random>
 #include <vector>
+#include <cerrno>
+#include <climits>
+#include "capture.h"
 
-constexpr int kMaxDims = 2;
+#define MAX_DIMS 2
+
+// Original source templates, with only accelerator qualifiers/indexing removed.
+template<typename index_t>
+struct TensorDims {
+  index_t sizes[MAX_DIMS];
+};
+
+template <typename index_t>
+void write_indices(int64_t* inp, TensorDims<index_t> dims, int ndim, index_t nzero)
+{
+  const int64_t nblocks=(nzero+255)/256;
+  for(int64_t block=0;block<nblocks;++block) {
+    for(int64_t lane=0;lane<256;++lane) {
+      auto index = lane + block * 256;
+      if (index < nzero) {
+        index_t div = 1;
+        int64_t idx_flat = inp[index];
+        for (int dim = MAX_DIMS; dim >= 0; dim--) {
+          if (dim > ndim - 1) continue;
+          auto dim_size = dims.sizes[dim];
+          inp[index + dim * nzero] = (idx_flat / div) % dim_size;
+          div *= dim_size;
+        }
+      }
+    }
+  }
+}
+
+template <typename T>
+struct NonZero
+{
+  bool operator()(const T &a) const { return a != (T)0; }
+};
 
 template <typename scalar_t>
-void nonzero(int nrows, int ncols, int repeat)
+bool nonzero(int nrows, int ncols, int repeat)
 {
-  const int in_ndims = kMaxDims;
-  const int64_t in_sizes[kMaxDims] = {nrows, ncols};
+  const int in_ndims = MAX_DIMS;
+  const int64_t in_sizes[MAX_DIMS] = {nrows, ncols};
   const int64_t num_items = in_sizes[0] * in_sizes[1];
 
   std::mt19937 gen(19937);
@@ -35,15 +71,18 @@ void nonzero(int nrows, int ncols, int repeat)
       }
     } while (expected_nzeros == 0);
 
+    capture.input(n,input.data());
     auto sum_start = std::chrono::steady_clock::now();
+    NonZero<scalar_t> conversion_op;
     int64_t observed_nzeros = 0;
     for (int64_t i = 0; i < num_items; i++) {
-      if (input[i] != static_cast<scalar_t>(0)) {
+      if (conversion_op(input[i])) {
         observed_nzeros++;
       }
     }
     auto sum_end = std::chrono::steady_clock::now();
     sum_time += std::chrono::duration_cast<std::chrono::nanoseconds>(sum_end - sum_start).count();
+    capture.count(n,observed_nzeros,expected_nzeros);
 
     if (observed_nzeros != expected_nzeros) {
       std::printf("Number of non-zero elements mismatch: %ld != %ld (expected)\n",
@@ -55,23 +94,19 @@ void nonzero(int nrows, int ncols, int repeat)
       auto idx_start = std::chrono::steady_clock::now();
       int64_t out_index = 0;
       for (int64_t flat = 0; flat < num_items; flat++) {
-        if (input[flat] == static_cast<scalar_t>(0)) {
-          continue;
-        }
-
-        int64_t div = 1;
-        for (int dim = kMaxDims; dim >= 0; dim--) {
-          if (dim > in_ndims - 1) {
-            continue;
-          }
-          const int64_t dim_size = in_sizes[dim];
-          out[out_index + dim * observed_nzeros] = (flat / div) % dim_size;
-          div *= dim_size;
-        }
-        out_index++;
+        if (conversion_op(input[flat])) out[out_index++] = flat;
       }
+      auto select_end = std::chrono::steady_clock::now();
+      idx_time += std::chrono::duration_cast<std::chrono::nanoseconds>(select_end - idx_start).count();
+      // Observe the real stable selected-flat stage before it is overwritten.
+      capture.flat(n,out.data(),out_index,observed_nzeros);
+      auto write_start = std::chrono::steady_clock::now();
+      TensorDims<int64_t> out_dims;
+      for(int dim=0;dim<in_ndims;++dim) out_dims.sizes[dim]=in_sizes[dim];
+      write_indices<int64_t>(out.data(),out_dims,in_ndims,observed_nzeros);
       auto idx_end = std::chrono::steady_clock::now();
-      idx_time += std::chrono::duration_cast<std::chrono::nanoseconds>(idx_end - idx_start).count();
+      idx_time += std::chrono::duration_cast<std::chrono::nanoseconds>(idx_end - write_start).count();
+      capture.coordinates(n,out.data(),observed_nzeros);
 
       int64_t count_verified = 0;
       for (int64_t i = 0; i < observed_nzeros; i++) {
@@ -102,6 +137,22 @@ void nonzero(int nrows, int ncols, int repeat)
   std::printf("Average time for write index operations: %lf (us)\n",
               static_cast<double>(idx_time) * 1e-3 / repeat);
   std::printf("%s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
+static bool parse_integer(const char* text,int& result)
+{
+  if(!*text) return false;
+  const char* digits=text;
+  if(*digits=='-') ++digits;
+  if(!*digits) return false;
+  for(const char* p=digits;*p;++p) if(*p<'0' || *p>'9') return false;
+  errno=0;
+  char* end;
+  long value=std::strtol(text,&end,10);
+  if(errno || *end || value<INT_MIN || value>INT_MAX) return false;
+  result=static_cast<int>(value);
+  return true;
 }
 
 int main(int argc, char* argv[])
@@ -111,9 +162,11 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  int nrows = std::atoi(argv[1]);
-  int ncols = std::atoi(argv[2]);
-  int repeat = std::atoi(argv[3]);
+  int nrows,ncols,repeat;
+  if(!parse_integer(argv[1],nrows) || !parse_integer(argv[2],ncols) || !parse_integer(argv[3],repeat)) {
+    std::fprintf(stderr,"rows, columns and repeat must be signed decimal int values\n");
+    return 1;
+  }
 
   if (nrows <= 0) {
     nrows = 1;
@@ -124,23 +177,34 @@ int main(int argc, char* argv[])
   if (repeat <= 0) {
     repeat = 1;
   }
+  if(int64_t(nrows)*ncols>INT_MAX) {
+    std::fprintf(stderr,"shape exceeds original signed-int input-loop range\n"); return 1;
+  }
+  capture.start(nrows,ncols,repeat);
+  bool all_ok=true;
 
   for (int w = 0; w < 2; w++) {
     std::printf("=========== Data type is I8 ==========\n");
-    nonzero<int8_t>(nrows, ncols, repeat);
+    capture.begin(w,0);
+    all_ok=nonzero<int8_t>(nrows, ncols, repeat) && all_ok;
 
     std::printf("=========== Data type is I16 ==========\n");
-    nonzero<int16_t>(nrows, ncols, repeat);
+    capture.begin(w,1);
+    all_ok=nonzero<int16_t>(nrows, ncols, repeat) && all_ok;
 
     std::printf("=========== Data type is I32 ==========\n");
-    nonzero<int32_t>(nrows, ncols, repeat);
+    capture.begin(w,2);
+    all_ok=nonzero<int32_t>(nrows, ncols, repeat) && all_ok;
 
     std::printf("=========== Data type is FP32 ==========\n");
-    nonzero<float>(nrows, ncols, repeat);
+    capture.begin(w,3);
+    all_ok=nonzero<float>(nrows, ncols, repeat) && all_ok;
 
     std::printf("=========== Data type is FP64 ==========\n");
-    nonzero<double>(nrows, ncols, repeat);
+    capture.begin(w,4);
+    all_ok=nonzero<double>(nrows, ncols, repeat) && all_ok;
   }
 
-  return 0;
+  capture.finish();
+  return all_ok ? 0 : 1;
 }

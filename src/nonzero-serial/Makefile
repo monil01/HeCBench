@@ -20,11 +20,19 @@ endif
 $(program): $(obj)
 	$(CXX) $(CXXFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp capture.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+accuracy: accuracy.cpp main.cpp capture.h
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+check: accuracy
+	./accuracy --fixtures
+
 clean:
-	rm -f $(program) $(obj)
+	rm -f $(program) $(obj) accuracy
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 64 64 3
+	$(LAUNCHER) ./$(program) 2048 2048 100
+
+.PHONY: clean check run
