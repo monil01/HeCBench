@@ -1,6 +1,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <climits>
+#include <cstring>
+#include "word.h"
+#include "kernels.h"
 
 template <class T>
 static T serial_min(T a, T b)
@@ -15,19 +20,19 @@ static T serial_max(T a, T b)
 }
 
 template <class T>
-static void computeGold(T *data, const size_t len)
+static bool computeGold(T *data, const size_t len)
 {
   bool ok = true;
   T val = 0;
 
   for (size_t i = 0; i < len; ++i) {
-    val += (T)10;
+    val = word(uint32_t(val)+10U,data);
   }
   ok = ok && (val == data[0]);
 
   val = 0;
   for (size_t i = 0; i < len; ++i) {
-    val -= (T)10;
+    val = word(uint32_t(val)-10U,data);
   }
   ok = ok && (val == data[1]);
 
@@ -45,13 +50,13 @@ static void computeGold(T *data, const size_t len)
 
   val = (T)0xff;
   for (size_t i = 0; i < len; ++i) {
-    val &= (T)(2 * i + 7);
+    val = word(uint32_t(val) & uint32_t(2 * i + 7), data);
   }
   ok = ok && (val == data[4]);
 
   val = 0;
   for (size_t i = 0; i < len; ++i) {
-    val |= (T)(1 << i);
+    val = word(uint32_t(val) | source_shift(i),data);
   }
   ok = ok && (val == data[5]);
 
@@ -74,30 +79,11 @@ static void computeGold(T *data, const size_t len)
   ok = ok && (val == data[8]);
 
   std::printf("%s\n", ok ? "PASS" : "FAIL");
+  return ok;
 }
 
 template <class T>
-static void testKernelSerial(T *data, size_t len)
-{
-  for (size_t tid = 0; tid < len; ++tid) {
-    data[0] += (T)10;
-    data[1] -= (T)10;
-    data[2] = serial_max(data[2], (T)tid);
-    data[3] = serial_min(data[3], (T)tid);
-    data[4] &= (T)(2 * tid + 7);
-    data[5] |= (T)(1 << tid);
-    data[6] ^= (T)tid;
-
-    unsigned int inc = (unsigned int)data[7];
-    data[7] = (T)((inc >= 17U) ? 0U : inc + 1U);
-
-    unsigned int dec = (unsigned int)data[8];
-    data[8] = (T)(((dec == 0U) || (dec > 137U)) ? 137U : dec - 1U);
-  }
-}
-
-template <class T>
-static void testcase(const int num, const int repeat)
+static bool testcase(const int num, const int repeat, FILE* capture)
 {
   const size_t len = 1UL << num;
   const unsigned int numThreads = 256;
@@ -113,7 +99,8 @@ static void testcase(const int num, const int repeat)
     testKernelSerial(data, len);
   }
 
-  computeGold<T>(data, checked_len);
+  bool ok = computeGold<T>(data, checked_len);
+  if (capture && std::fwrite(data,sizeof data,1,capture)!=1) return false;
 
   auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < repeat; ++i) {
@@ -122,6 +109,8 @@ static void testcase(const int num, const int repeat)
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
   std::printf("Average kernel execution time: %f (us)\n", (time * 1e-3f) / repeat);
+  if (capture && std::fwrite(data,sizeof data,1,capture)!=1) return false;
+  return ok;
 }
 
 int main(int argc, char **argv)
@@ -131,9 +120,18 @@ int main(int argc, char **argv)
     return 1;
   }
 
-  const int num = std::atoi(argv[1]);
-  const int repeat = std::atoi(argv[2]);
-  testcase<int>(num, repeat);
-  testcase<unsigned int>(num, repeat);
-  return 0;
+  char* end=nullptr;
+  errno=0;
+  long num=std::strtol(argv[1],&end,10);
+  if (errno || !*argv[1] || *end || num<8 || num>31) return 1;
+  errno=0;
+  long repeat=std::strtol(argv[2],&end,10);
+  if (errno || !*argv[2] || *end || repeat<1 || repeat>INT_MAX) return 1;
+  FILE* capture=nullptr;
+  const char* path=std::getenv("ATOMIC_CAPTURE");
+  if (path) { capture=std::fopen(path,"wb"); if (!capture) { std::perror(path); return 1; } }
+  bool ok=testcase<int>(int(num),int(repeat),capture);
+  ok=testcase<unsigned int>(int(num),int(repeat),capture)&&ok;
+  if (capture && std::fclose(capture)!=0) ok=false;
+  return ok?0:1;
 }

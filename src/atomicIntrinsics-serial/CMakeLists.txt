@@ -1,1 +1,6 @@
-add_executable(atomicIntrinsics-serial main.cpp)
+cmake_minimum_required(VERSION 3.16)
+project(atomicIntrinsics_serial LANGUAGES CXX)
+add_executable(atomicIntrinsics-serial main.cpp kernels.cpp)
+target_compile_features(atomicIntrinsics-serial PRIVATE cxx_std_17)
+target_compile_options(atomicIntrinsics-serial PRIVATE -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize -fno-lto)
+target_link_options(atomicIntrinsics-serial PRIVATE -fno-lto)

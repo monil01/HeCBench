@@ -4,11 +4,11 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernels.cpp
+obj     = main.o kernels.o
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
-LDFLAGS :=
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize -fno-lto
+LDFLAGS := -fno-lto
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -22,11 +22,15 @@ endif
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernels.h word.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 10 10
+	$(LAUNCHER) ./$(program) 27 100
+
+.PHONY: clean run check
+check:
+	python3 check/gates.py
