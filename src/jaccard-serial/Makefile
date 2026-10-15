@@ -4,10 +4,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp pipeline.cpp capture.cpp
+obj     = $(source:.cpp=.o)
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -ffp-contract=off
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -21,11 +21,11 @@ LDFLAGS := -lm
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp pipeline.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 128 64 10
+	$(LAUNCHER) ./$(program) 1024 512 1000

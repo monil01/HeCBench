@@ -1,1 +1,7 @@
-add_executable(jaccard-serial main.cpp)
+cmake_minimum_required(VERSION 3.10)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(jaccard_serial LANGUAGES CXX)
+endif()
+add_executable(jaccard-serial main.cpp pipeline.cpp capture.cpp)
+target_compile_features(jaccard-serial PRIVATE cxx_std_17)
+target_compile_options(jaccard-serial PRIVATE -Wall -ffp-contract=off)

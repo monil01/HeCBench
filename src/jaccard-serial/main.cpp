@@ -1,147 +1,121 @@
+// NVIDIA2019 Apache-2.0 derived source; full original notice in LICENSE.source.
+#include "pipeline.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <climits>
+#include <cerrno>
+#include <cstring>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <vector>
+using matrix=std::vector<std::vector<float>>;
 
-using namespace std;
-
-using vtype = float;
-using matrix = vector<vector<vtype>>;
-
-template <typename T>
-void jaccard_weight(const int iteration, const int n, const int e,
-                    const int *csr_ptr, const int *csr_ind,
-                    const T *csr_val, bool weighted) {
-  const T gamma = static_cast<T>(0.46);
-  vector<T> weight_i(e);
-  vector<T> weight_s(e);
-  vector<T> weight_j(e);
-  vector<T> work(n);
-
-  auto start = std::chrono::steady_clock::now();
-  for (int iter = 0; iter < iteration; ++iter) {
-    for (int j = 0; j < e; ++j) {
-      weight_j[j] = weighted ? static_cast<T>(j + 1) / e : static_cast<T>(1);
-      weight_i[j] = static_cast<T>(0);
-    }
-
-    for (int row = 0; row < n; ++row) {
-      T sum = 0;
-      for (int p = csr_ptr[row]; p < csr_ptr[row + 1]; ++p) {
-        sum += weighted ? weight_j[csr_ind[p]] : static_cast<T>(1);
-      }
-      work[row] = sum;
-    }
-
-    for (int row = 0; row < n; ++row) {
-      for (int j = csr_ptr[row]; j < csr_ptr[row + 1]; ++j) {
-        int col = csr_ind[j];
-        weight_s[j] = work[row] + work[col];
-
-        int Ni = csr_ptr[row + 1] - csr_ptr[row];
-        int Nj = csr_ptr[col + 1] - csr_ptr[col];
-        int ref = (Ni < Nj) ? row : col;
-        int cur = (Ni < Nj) ? col : row;
-        int i_ptr = csr_ptr[ref];
-        int j_ptr = csr_ptr[cur];
-        int ref_end = csr_ptr[ref + 1];
-        int cur_end = csr_ptr[cur + 1];
-        T local_sum = 0;
-        while (i_ptr < ref_end && j_ptr < cur_end) {
-          int ref_col = csr_ind[i_ptr];
-          int cur_col = csr_ind[j_ptr];
-          if (ref_col == cur_col) {
-            local_sum += weighted ? weight_j[ref_col] : static_cast<T>(1);
-            i_ptr++;
-            j_ptr++;
-          } else if (ref_col < cur_col) {
-            i_ptr++;
-          } else {
-            j_ptr++;
-          }
-        }
-        weight_i[j] = local_sum;
-      }
-    }
-
-    for (int j = 0; j < e; ++j) {
-      T Wi = weight_i[j];
-      T Ws = weight_s[j];
-      weight_j[j] = (gamma * csr_val[j]) * (Wi / (Ws - Wi));
-    }
-  }
-  auto end = std::chrono::steady_clock::now();
-  auto time =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(end - start)
-          .count();
-  cout << "Average execution time of kernels: "
-       << (time * 1e-9f) / iteration << " (s)\n";
+static int positive(const char* text) {
+  errno=0;char* end=nullptr;long v=std::strtol(text,&end,10);
+  if(errno||!*text||*end||v<=0||v>INT_MAX)throw std::invalid_argument("positive integer <= INT_MAX required");
+  return int(v);
 }
-
-void printMatrix(const matrix &M) {
-  for (size_t i = 0; i < M.size(); i++) {
-    for (size_t j = 0; j < M[i].size(); j++) cout << M[i][j] << " ";
-    cout << endl;
+static void run_mode(const Graph& g,int iteration,bool weighted,const char* capture) {
+  std::vector<float> wi(g.e),ws(g.e),wj(g.e),work(g.n),observed_fill(capture?g.e:0);
+  unsigned long long before[4];for(int k=0;k<4;++k)before[k]=stage_calls[k];
+  auto start=std::chrono::steady_clock::now();
+  for(int i=0;i<iteration;++i) {
+    fill_stage(g.e,wj.data(),weighted,1.f);
+    fill_stage(g.e,wi.data(),false,0.f);
+    if(capture&&i==iteration-1)std::copy(wj.begin(),wj.end(),observed_fill.begin());
+    row_stage(g,wj.data(),work.data(),weighted);
+    intersection_stage(g,wj.data(),work.data(),wi.data(),ws.data(),weighted);
+    final_stage(g,wi.data(),ws.data(),wj.data());
   }
-}
-
-template <typename T>
-void printVector(const vector<T> &V, const char *msg) {
-  cout << msg << "[ ";
-  for_each(V.begin(), V.end(), [](T a) { cout << a << " "; });
-  cout << "]" << endl;
-}
-
-int main(int argc, char **argv) {
-  if (argc != 4) {
-    cout << "Usage: " << argv[0] << " <rows> <cols> <iteration>\n";
-    return 1;
+  auto end=std::chrono::steady_clock::now();
+  auto time=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+  std::cout<<"Average execution time of kernels: "<<(time*1e-9f)/iteration<<" (s)\n";
+  for(int k=0;k<4;++k) {
+    unsigned long long count=stage_calls[k]-before[k],expected=static_cast<unsigned long long>(iteration)*(k==0?2:1);
+    if(count!=expected)throw std::runtime_error("physical source stage count mismatch");
+    std::printf("physical mode=%d stage=%d calls=%llu\n",weighted,k,count);
   }
-
-  int numRow = atoi(argv[1]);
-  int numCol = atoi(argv[2]);
-  int iteration = atoi(argv[3]);
-  srand(2);
-
-  matrix M;
-  vector<vtype> rowElems(numCol);
-  for (int r = 0; r < numRow; r++) {
-    for (int c = 0; c < numCol; c++) rowElems[c] = rand() % 10;
+  if(capture) {
+    const char* tag=weighted?"weighted":"unweighted";
+    auto save=[&](const char* field,const float* a,size_t n) {
+      std::string name=std::string(tag)+"_"+field+".f32";
+      save_field(capture,name.c_str(),a,n*sizeof(float));
+    };
+    save("fill",observed_fill.data(),g.e);save("work",work.data(),g.n);
+    save("i",wi.data(),g.e);save("s",ws.data(),g.e);save("j",wj.data(),g.e);
+  }
+#ifdef DEBUG
+  const double expected_w[6]={0.306667,0,3.680000,1.380000,0.788571,0.460000};
+  const double expected_u[6]={0.230000,0,3.680000,1.380000,0.920000,0.460000};
+  double total=0;
+  for(int j=0;j<6;++j)total+=std::fabs(wj[j]-(weighted?expected_w[j]:expected_u[j]));
+  float error=total;
+  if(error>1e-5) {
+    for(int j=0;j<g.e;++j)std::printf("wj: %d %f\n",j,wj[j]);
+    std::printf("FAIL\n");
+  } else std::printf("PASS\n");
+#endif
+}
+static int driver(int argc,char**argv) {
+  matrix M;int iteration;
+#ifdef DEBUG
+  (void)argc;(void)argv;
+  iteration=10;
+  M={{0,0,0,1},{5,8,0,0},{0,0,3,0},{0,6,0,1}};
+#else
+  if(argc!=4){std::printf("Usage: %s <rows> <cols> <iteration>\n",argv[0]);return 1;}
+  int input_rows=positive(argv[1]),input_cols=positive(argv[2]);iteration=positive(argv[3]);
+  // Also keep the terminating signed grid-stride increment defined, not merely
+  // the rounded launch size. No effect on original1024x512 or repeat domain.
+  if(input_cols>input_rows||static_cast<unsigned long long>(input_rows)*input_cols>(INT_MAX-255)/2)
+    throw std::invalid_argument("source requires cols<=rows and safe signed launch/index arithmetic");
+  std::srand(2);
+  std::vector<float> rowElems(input_cols);
+  for(int r=0;r<input_rows;++r) {
+    for(int c=0;c<input_cols;++c)rowElems[c]=std::rand()%10;
     M.push_back(rowElems);
   }
-
-  int row = M.size();
-  int col = M[0].size();
-  printf("Number of matrix rows and cols: %d %d\n", row, col);
-  vector<vtype> csr_val;
-  vector<int> csr_ptr = {0};
-  vector<int> csr_ind;
-  int nnz = 0;
-
-  for (int i = 0; i < row; i++) {
-    for (int j = 0; j < col; j++) {
-      if (M[i][j] != static_cast<vtype>(0)) {
-        csr_val.push_back(M[i][j]);
-        csr_ind.push_back(j);
-        nnz++;
-      }
-    }
-    csr_ptr.push_back(nnz);
+#endif
+  int rows=M.size(),cols=M[0].size();
+  std::printf("Number of matrix rows and cols: %d %d\n",rows,cols);
+  std::vector<float> val;
+  std::vector<int> ptr={0},ind;
+  int nnz=0;
+  for(int r=0;r<rows;++r) {
+    for(int c=0;c<cols;++c)if(M[r][c]!=float(0)){val.push_back(M[r][c]);ind.push_back(c);++nnz;}
+    ptr.push_back(nnz);
   }
-
-  if (row <= 16 && col <= 16) {
-    printMatrix(M);
-    printVector(csr_val, "values = ");
-    printVector(csr_ptr, "row pointer = ");
-    printVector(csr_ind, "col indices = ");
+  if(nnz==0||*std::max_element(ind.begin(),ind.end())>=nnz)
+    throw std::invalid_argument("source undefined zero-edge launch or feature-index beyond e-sized weight array");
+  if(rows<=16&&cols<=16) {
+    for(const auto& row:M){for(float a:row)std::cout<<a<<" ";std::cout<<std::endl;}
+    std::cout<<"values = [ ";for(float a:val)std::cout<<int(a)<<" ";std::cout<<"]"<<std::endl;
+    std::cout<<"row pointer = [ ";for(int a:ptr)std::cout<<a<<" ";std::cout<<"]"<<std::endl;
+    std::cout<<"col indices = [ ";for(int a:ind)std::cout<<a<<" ";std::cout<<"]"<<std::endl;
   }
-
-  jaccard_weight<vtype>(iteration, row, nnz, csr_ptr.data(), csr_ind.data(),
-                        csr_val.data(), true);
-  jaccard_weight<vtype>(iteration, row, nnz, csr_ptr.data(), csr_ind.data(),
-                        csr_val.data(), false);
-
+  const char* root=std::getenv("JACCARD_CAPTURE");std::string dir;
+  if(root) {
+    dir=std::string(root)+"/"+std::to_string(rows)+"_"+std::to_string(cols);
+#ifdef DEBUG
+    dir+="_debug";
+#endif
+    std::vector<float> dense;dense.reserve(size_t(rows)*cols);
+    for(const auto& row:M)dense.insert(dense.end(),row.begin(),row.end());
+    save_field(dir.c_str(),"dense.f32",dense.data(),dense.size()*4);
+    save_field(dir.c_str(),"csr_ptr.i32",ptr.data(),ptr.size()*4);
+    save_field(dir.c_str(),"csr_ind.i32",ind.data(),ind.size()*4);
+    save_field(dir.c_str(),"csr_val.f32",val.data(),val.size()*4);
+  }
+  Graph g{rows,nnz,ptr.data(),ind.data(),val.data()};
+  run_mode(g,iteration,true,root?dir.c_str():nullptr);
+  run_mode(g,iteration,false,root?dir.c_str():nullptr);
   return 0;
+}
+int main(int argc,char**argv) {
+  try{return driver(argc,argv);}
+  catch(const std::exception&e){std::fprintf(stderr,"ERROR: %s\n",e.what());return 2;}
 }
