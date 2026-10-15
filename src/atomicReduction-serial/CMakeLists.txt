@@ -1,6 +1,8 @@
-add_hecbench_benchmark(
-    NAME atomicReduction
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES atomics
-)
+cmake_minimum_required(VERSION 3.10)
+project(atomicReduction_serial LANGUAGES CXX)
+add_executable(main main.cpp kernel.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp kernel.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME atomicReduction-integer-math COMMAND accuracy)

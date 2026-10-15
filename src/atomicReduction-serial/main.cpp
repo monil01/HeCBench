@@ -25,6 +25,10 @@ THE SOFTWARE.
 #include <iostream>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <string>
+#include "kernel.h"
+#include "state_io.h"
 
 int main(int argc, char** argv)
 {
@@ -33,14 +37,18 @@ int main(int argc, char** argv)
   int N = 100;
 
   if (argc == 3) {
-    arrayLength=atoi(argv[1]);
-    N=atoi(argv[2]);
+    try{std::size_t used=0;arrayLength=std::stoi(argv[1],&used);if(used!=std::strlen(argv[1]))return 1;
+      used=0;N=std::stoi(argv[2],&used);if(used!=std::strlen(argv[2]))return 1;}catch(...){return 1;}
   }
+
+  if((argc!=1&&argc!=3)||arrayLength<=0||N<=0){std::fprintf(stderr,"Usage: %s [positive-length positive-repeat]\n",argv[0]);return 1;}
+  bool all_ok=true;int results[21]={};
 
   std::cout << "Array size: " << arrayLength*sizeof(int)/1024.0/1024.0 << " MB"<<std::endl;
   std::cout << "Repeat the kernel execution: " << N << " times" << std::endl;
 
   int* array=(int*)malloc(arrayLength*sizeof(int));
+  if(!array){std::fprintf(stderr,"Reduction allocation failed\n");return 1;}
   int checksum =0;
   for(int i=0;i<arrayLength;i++) {
     array[i]=rand()%2;
@@ -57,22 +65,21 @@ int main(int argc, char** argv)
     // warmup
     for(int n=0;n<N;n++) {
       sum = 0;
-      for (int i = 0; i < arrayLength; i++) {
-        sum += array[i];
-      }
+      sum=reduction1(array,arrayLength);
     }
 
+    results[0]=sum;
     for (size_t k = 0; k < sizeof(block_sizes) / sizeof(int); k++) {
       int threads = block_sizes[k];
       // start timing
       t1 = std::chrono::high_resolution_clock::now();
       for(int n=0;n<N;n++) {
         sum = 0;
-        for (int i = 0; i < arrayLength; i++) {
-          sum += array[i];
-        }
+        sum=reduction1(array,arrayLength);
       }
       t2 = std::chrono::high_resolution_clock::now();
+      results[1+5*k+0]=sum;
+      all_ok=all_ok&&(sum==checksum);
       double times =  std::chrono::duration_cast<std::chrono::duration<double> >(t2 - t1).count();
       std::cout << "Thread block size: " << threads << ", ";
       std::cout << "The average performance of reduction is "<< 1.0E-09 * GB/times<<" GBytes/sec"<<std::endl;
@@ -87,11 +94,11 @@ int main(int argc, char** argv)
       t1 = std::chrono::high_resolution_clock::now();
       for(int n=0;n<N;n++) {
         sum = 0;
-        for (int i = 0; i < arrayLength/2; i++) { 
-          sum += array[i*2] + array[i*2+1];
-        }
+        sum=reduction2(array,arrayLength);
       }
       t2 = std::chrono::high_resolution_clock::now();
+      results[1+5*k+1]=sum;
+      all_ok=all_ok&&(sum==checksum);
       times =  std::chrono::duration_cast<std::chrono::duration<double> >(t2 - t1).count();
       std::cout << "Thread block size: " << threads << ", ";
       std::cout << "The average performance of reduction is "<< 1.0E-09 * GB/times<<" GBytes/sec"<<std::endl;
@@ -104,11 +111,11 @@ int main(int argc, char** argv)
       t1 = std::chrono::high_resolution_clock::now();
       for(int n=0;n<N;n++) {
         sum = 0;
-        for (int i = 0; i < arrayLength/4; i++) { 
-          sum += array[i*4] + array[i*4+1] + array[i*4+2] + array[i*4+3];
-        }
+        sum=reduction4(array,arrayLength);
       }
       t2 = std::chrono::high_resolution_clock::now();
+      results[1+5*k+2]=sum;
+      all_ok=all_ok&&(sum==checksum);
       times =  std::chrono::duration_cast<std::chrono::duration<double> >(t2 - t1).count();
       std::cout << "Thread block size: " << threads << ", ";
       std::cout << "The average performance of reduction is "<< 1.0E-09 * GB/times<<" GBytes/sec"<<std::endl;
@@ -121,12 +128,11 @@ int main(int argc, char** argv)
       t1 = std::chrono::high_resolution_clock::now();
       for(int n=0;n<N;n++) {
         sum = 0;
-        for (int i = 0; i < arrayLength/8; i++) { 
-          sum += array[i*8] + array[i*8+1] + array[i*8+2] + array[i*8+3] + 
-                 array[i*8+4] + array[i*8+5] + array[i*8+6] + array[i*8+7];
-        }
+        sum=reduction8(array,arrayLength);
       }
       t2 = std::chrono::high_resolution_clock::now();
+      results[1+5*k+3]=sum;
+      all_ok=all_ok&&(sum==checksum);
       times =  std::chrono::duration_cast<std::chrono::duration<double> >(t2 - t1).count();
       std::cout << "Thread block size: " << threads << ", ";
       std::cout << "The average performance of reduction is "<< 1.0E-09 * GB/times<<" GBytes/sec"<<std::endl;
@@ -139,14 +145,11 @@ int main(int argc, char** argv)
       t1 = std::chrono::high_resolution_clock::now();
       for(int n=0;n<N;n++) {
         sum = 0;
-        for (int i = 0; i < arrayLength/16; i++) { 
-          sum += array[i*16] + array[i*16+1] + array[i*16+2] + array[i*16+3] + 
-                 array[i*16+4] + array[i*16+5] + array[i*16+6] + array[i*16+7] +
-                 array[i*16+8] + array[i*16+9] + array[i*16+10] + array[i*16+11] +
-                 array[i*16+12] + array[i*16+13] + array[i*16+14] + array[i*16+15];
-        }
+        sum=reduction16(array,arrayLength);
       }
       t2 = std::chrono::high_resolution_clock::now();
+      results[1+5*k+4]=sum;
+      all_ok=all_ok&&(sum==checksum);
       times =  std::chrono::duration_cast<std::chrono::duration<double> >(t2 - t1).count();
       std::cout << "Thread block size: " << threads << ", ";
       std::cout << "The average performance of reduction is "<< 1.0E-09 * GB/times<<" GBytes/sec"<<std::endl;
@@ -157,6 +160,7 @@ int main(int argc, char** argv)
         std::cout<<"VERIFICATION: FAIL!!"<<std::endl<<std::endl;
     }
   }
+  bool captured=reduction_state(array,arrayLength,N,checksum,results);
   free(array);
-  return 0;
+  return all_ok&&captured?0:1;
 }
