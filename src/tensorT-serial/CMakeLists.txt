@@ -1,1 +1,8 @@
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  cmake_minimum_required(VERSION 3.16)
+  project(tensorT_serial LANGUAGES CXX)
+endif()
 add_executable(tensorT-serial main.cpp)
+target_compile_features(tensorT-serial PRIVATE cxx_std_17)
+add_executable(tensorT-accuracy accuracy.cpp)
+target_compile_features(tensorT-accuracy PRIVATE cxx_std_17)

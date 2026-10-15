@@ -19,4 +19,7 @@ clean:
 	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 1
+	$(LAUNCHER) ./$(program) 100
+
+accuracy: accuracy.cpp main.cpp
+	$(CXX) $(CXXFLAGS) accuracy.cpp -o $@
