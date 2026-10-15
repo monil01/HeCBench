@@ -4,7 +4,7 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source = main.cpp
+source = main.cpp utils.cpp
 obj = $(source:.cpp=.o)
 
 CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
@@ -24,11 +24,17 @@ $(program): $(obj)
 
 all: $(program)
 
-%.o: %.cpp
+%.o: %.cpp utils.h reference.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) ../gd-cuda/gisette_scale 0.0001 10 100
+	$(LAUNCHER) ./$(program) gisette_scale 0.0001 10 100
+
+accuracy: accuracy.cpp main.cpp utils.cpp utils.h reference.h
+	$(CC) $(CFLAGS) accuracy.cpp utils.cpp -o $@ $(LDFLAGS)
+
+test: accuracy
+	./accuracy --fixtures

@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME gd
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(gd_serial LANGUAGES CXX)
+  enable_testing()
+endif()
+add_executable(gd-serial main.cpp utils.cpp)
+add_executable(gd-accuracy accuracy.cpp utils.cpp)
+target_compile_features(gd-serial PRIVATE cxx_std_17)
+target_compile_features(gd-accuracy PRIVATE cxx_std_17)
+add_test(NAME gd-independent-fixtures COMMAND gd-accuracy --fixtures)
