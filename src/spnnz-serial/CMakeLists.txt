@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME spnnz
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(spnnz_serial LANGUAGES CXX)
+  enable_testing()
+endif()
+add_executable(spnnz-serial main.cpp)
+add_executable(spnnz-accuracy accuracy.cpp)
+target_compile_features(spnnz-serial PRIVATE cxx_std_17)
+target_compile_features(spnnz-accuracy PRIVATE cxx_std_17)
+add_test(NAME spnnz-independent-fixtures COMMAND spnnz-accuracy --fixtures)

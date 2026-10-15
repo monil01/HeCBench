@@ -30,11 +30,18 @@ all: $(program)
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp Makefile
+%.o: %.cpp utils.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 512 512 65536 10
+	$(LAUNCHER) ./$(program) 20082 20082 150616 1000
+	$(LAUNCHER) ./$(program) 41490 41490 17590850 1000
+
+accuracy: accuracy.cpp main.cpp utils.h
+	$(CC) $(CFLAGS) accuracy.cpp -o $@ $(LDFLAGS)
+
+test: accuracy
+	./accuracy --fixtures
