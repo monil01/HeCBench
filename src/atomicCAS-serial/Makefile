@@ -1,16 +1,23 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -std=c++17 -Wall
+CXXFLAGS ?= -O3 -std=c++17 -Wall -Wextra
+override CXXFLAGS += -fno-tree-vectorize -fno-tree-slp-vectorize -fno-lto
 TARGET := main
 
-.PHONY: all run clean
+.PHONY: all run clean check
 
 all: $(TARGET)
 
-$(TARGET): main.cpp
-	$(CXX) $(CXXFLAGS) $< -o $@
+$(TARGET): main.o kernels.o cas.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+%.o: %.cpp types.h capture.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 run: $(TARGET)
-	./$(TARGET) 1
+	./$(TARGET) 10000
+
+check:
+	python3 check.py
 
 clean:
-	rm -f $(TARGET) *.o
+	rm -f $(TARGET) main.o kernels.o cas.o
