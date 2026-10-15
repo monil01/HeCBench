@@ -1,6 +1,49 @@
-This benchmark performs a discreet 2D laplacian operation a number of times on a given vector. The benchmark evaluates the performance of nearest neighboring single hop stencil operations.  The OpenMP offloading version is compared to a version using SSE intrinsics which runs on the CPU. 
+Heat2D serial reference (original Cyprus RPF "GPU Clusterware" benchmark).
 
-Python files are included to create an initial vector (mkinit.py) and to visualize the resulting vector. The application can be thought of as evolving the 2D heat equation on a given initial heat distribution. The GPU result is validated by comparing it with the CPU result.
+make && make run executes the original ./main 4096 4096 1000. First the
+original CPU reference executes all 1000 steps, then the production stencil
+executes all 1000 steps, with independent ping-pong arrays. No steps, cells,
+reference pass or work are replaced/cached. Make and local CMake need only
+a host C++17 compiler. No MPI/OpenMP/SIMD/GPU dependency or authored templates.
 
-The benchmark code was originally developed under the Cyprus Research Promotion Foundation (RPF) project "GPU Clusterware". 
+Both complete original FP32 stencil bodies are unchanged: periodic east,
+west, north, south, source neighbor-addition order, mixed-precision sigma=.01
+coefficient calculation, and norm*u+delta*(east+west+north+south). Coefficients
+are NOT replaced with exact rationals. Native absolute tolerance remains1e-2.
+Array dimensions remain positive multiples of16 and signed-int indexable.
+Invalid arguments, nonfinite results and native FAIL now exit nonzero.
+Timing excludes initialization/reference/state I/O as in the original; only
+the misleading Device timing label becomes Serial, retaining usec/iter.
+
+Important P1 undefined-initialization repair: OMP and CUDA malloc the input
+then write1 on srand123-selected columns/rows, leaving every other cell
+uninitialized. There is no defined original value for those cells. This port
+explicitly sets that background to0. ALL original random draws, replacement
+duplicates, column-then-row order and line writes are retained. This defined
+sparse-line convention is documented, not a claim of matching arbitrary
+original heap bytes. No external data required. GPU unavailable: original
+OMP/CUDA are read-only source evidence, not an executed GPU-match claim.
+
+make accuracy; ./accuracy --fixtures checks every source phase against
+independent discrete Fourier eigenmodes, manufactured periodic solutions,
+impulse paths (including duplicate neighbors in degenerate axes), positivity,
+maximum principle, composite/odd/tail shapes and a1000-step fixture. A custom
+integer glibc additive recurrence independently checks srand123/rand draws.
+Test-only scalar long-double Fourier transforms are checked against direct
+quadratic DFT, not merely self-roundtrip. They are NOT linked into main.
+
+HEAT2D_STATE_DUMP=/owned/path/prefix ./main 4096 4096 1000 optionally dumps
+actual initialization, every RNG draw, final and previous CPU/production
+fields, outside native timing. ./accuracy --state prefix 4096 4096 1000
+checks all actual fields and independently diagonalizes the discrete periodic
+operator on1-a(x)b(y), the exact selected-row/column input. It checks both
+1000 and999 step fields against norm+2*delta*(cos(kx)+cos(ky)) eigenvalue
+powers at unchanged native abs1e-2. This is test-only mathematics, never an
+analytic production replacement. Mass includes the rounded coefficient sum
+(norm+4*delta)^steps; energy and maximum-principle diagnostics are additional
+checks, not substitutes for full pointwise comparison. No tolerance widening.
+
+Private evidence records original hashes, source token audit, Make/CMake
+full standards and all actual fields, CLI failures, ASan/UBSan, manifest and
+checkpoint. Generated binaries/objects and private logs must not be committed.
 

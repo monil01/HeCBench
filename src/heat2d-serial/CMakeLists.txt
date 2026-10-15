@@ -1,8 +1,11 @@
-# heat2d-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME heat2d
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(heat2d_serial LANGUAGES CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_library(heat2d_control OBJECT main.cpp)
+target_compile_definitions(heat2d_control PRIVATE HEAT2D_NO_MAIN)
+target_compile_features(heat2d_control PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp $<TARGET_OBJECTS:heat2d_control>)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME heat2d-fixtures COMMAND accuracy --fixtures)

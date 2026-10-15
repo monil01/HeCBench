@@ -5,6 +5,12 @@
 #include <math.h>
 #include <chrono>
 #include <utility>
+#include <vector>
+#include <cerrno>
+#include <climits>
+#include <stdexcept>
+#include "state_io.h"
+// Source stencil bodies unchanged. Defined sparse background / strict CLI P1.
 
 #define NTX 16
 #define NTY 16
@@ -42,7 +48,11 @@ void dev_lapl_iter(float *out, const float *in, const float delta, const float n
   }
 }
 
-int main(int argc, char *argv[]) {
+#ifndef HEAT2D_NO_MAIN
+static int positive(const char*s){char*end;errno=0;long v=strtol(s,&end,10);
+  if(errno||end==s||*end||v<1||v>INT_MAX)throw std::invalid_argument("Expected positive integer");
+  return v;}
+int main(int argc, char *argv[]) try {
   /* Check the number of command line arguments */
   if(argc != 4) {
     usage(argv);
@@ -50,16 +60,17 @@ int main(int argc, char *argv[]) {
   }
   /* The length of the array in x and y is read from the command
      line */
-  int Lx = atoi(argv[1]);
-  int Ly = atoi(argv[2]);
+  int Lx = positive(argv[1]);
+  int Ly = positive(argv[2]);
   if (Lx % NTX != 0 ||  Ly % NTY != 0) {
     printf("Array length LX and LY must be a multiple of block size %d and %d, respectively\n",
           NTX, NTY);
     exit(1);
   }
   /* The number of iterations */
-  int niter = atoi(argv[3]);
-  assert(niter >= 1);
+  int niter = positive(argv[3]);
+  if(Lx>INT_MAX/Ly)throw std::invalid_argument("Grid exceeds original int index range");
+  const size_t count=size_t(Lx)*Ly;
 
   /* Fixed "sigma" */
   const float sigma = 0.01;
@@ -71,30 +82,32 @@ int main(int argc, char *argv[]) {
 
   /* Allocate the buffer for the data */
   srand(123);
-  float *buffer = (float*) malloc(sizeof(float)*Lx*Ly);
-  float *h_out = (float*) malloc(sizeof(float)*Lx*Ly);
-  float *h_in  = (float*) malloc(sizeof(float)*Lx*Ly);
+  // P1: original unselected malloc cells indeterminate. Define zero background.
+  std::vector<float> buffer_storage(count,0.f),h_out_storage(count),h_in_storage(count);
+  float *buffer=buffer_storage.data(),*h_out=h_out_storage.data(),*h_in=h_in_storage.data();
+  std::vector<int> draws;draws.reserve(Lx/16+Ly/16);
 
   int i, j, x, y;
   for (i = 0; i < Lx; i += 16) {
-    x = rand() % Lx;
+    int draw=rand();draws.push_back(draw);x=draw % Lx;
     for (j = 0; j < Ly; j++)
        buffer[x + j*Lx] = 1.f;
   }
   for (i = 0; i < Ly; i += 16) {
-    y = rand() % Ly;
+    int draw=rand();draws.push_back(draw);y=draw % Ly;
     for (j = 0; j < Lx; j++)
        buffer[j + y*Lx] = 1.f;
   }
   memcpy(h_in, buffer, sizeof(float)*Lx*Ly);
+  heat2d_dump(0,Lx,Ly,niter,xdelta,xnorm,draws,buffer,nullptr,nullptr,nullptr,nullptr);
 
   for(i=0; i<niter; i++) {
     reference (h_out, h_in, xdelta, xnorm, Lx, Ly);
     std::swap(h_out, h_in);
   }
 
-  float *d_out = (float*) malloc(sizeof(float)*Lx*Ly);
-  float *d_in  = (float*) malloc(sizeof(float)*Lx*Ly);
+  std::vector<float> d_out_storage(count),d_in_storage(count);
+  float *d_out=d_out_storage.data(),*d_in=d_in_storage.data();
   memcpy(d_in, buffer, sizeof(float)*Lx*Ly);
 
   double t0;
@@ -111,7 +124,9 @@ int main(int argc, char *argv[]) {
     t0 = time * 1e-3 / niter;
   }
 
-  printf("Device: iters = %8d, (Lx,Ly) = %6d, %6d, t = %8.1f usec/iter, BW = %6.3f GB/s, P = %6.3f Gflop/s\n",
+  heat2d_dump(1,Lx,Ly,niter,xdelta,xnorm,draws,buffer,h_in,h_out,d_in,d_out);
+
+  printf("Serial: iters = %8d, (Lx,Ly) = %6d, %6d, t = %8.1f usec/iter, BW = %6.3f GB/s, P = %6.3f Gflop/s\n",
   	 niter, Lx, Ly, t0,
   	 Lx*Ly*sizeof(float)*2.0/(t0*1.0e3),
   	 (Lx*Ly*6.0)/(t0*1.0e3));
@@ -120,7 +135,7 @@ int main(int argc, char *argv[]) {
   bool ok = true;
   for (i = 0; i < Lx*Ly; i++) {
     // choose 1e-2 because the error rate increases with the iteration from 1 to 100000
-    if ( fabs(h_in[i] - d_in[i]) > 1e-2 ) {
+    if ( !std::isfinite(h_in[i]) || !std::isfinite(d_in[i]) || fabs(h_in[i] - d_in[i]) > 1e-2 ) {
       printf("Mismatch at %d cpu=%f gpu=%f\n", i, h_in[i], d_in[i]);
       ok = false;
       break;
@@ -128,10 +143,6 @@ int main(int argc, char *argv[]) {
   }
   printf("%s\n", ok ? "PASS" : "FAIL");
 
-  free(buffer);
-  free(h_out);
-  free(h_in);
-  free(d_in);
-  free(d_out);
-  return 0;
-}
+  return ok?0:1;
+}catch(const std::exception&e){fprintf(stderr,"Heat2D error: %s\n",e.what());return 1;}
+#endif
