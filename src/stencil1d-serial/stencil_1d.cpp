@@ -5,10 +5,20 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <climits>
+#include "kernel.h"
+#include "state_io.h"
 
 #define RADIUS 7
 #define BLOCK_SIZE 256
 
+static int positive(const char*s){
+  if(!*s)return 0;
+  for(const char*p=s;*p;++p)if(*p<'0'||*p>'9')return 0;
+  errno=0;char*end;long value=std::strtol(s,&end,10);
+  return errno||*end||value<=0||value>INT_MAX?0:static_cast<int>(value);
+}
 int main(int argc, char *argv[]) {
   if (argc != 3) {
     std::printf("Usage: %s <length> <repeat>\n", argv[0]);
@@ -16,17 +26,17 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  const int length = std::atoi(argv[1]);
-  const int repeat = std::atoi(argv[2]);
+  const int length = positive(argv[1]);
+  const int repeat = positive(argv[2]);
   const int size = length;
-  const int pad_size = length + RADIUS;
 
-  if (length <= 0 || repeat <= 0 || (length % BLOCK_SIZE) != 0) {
+  if (length <= 0 || repeat <= 0 || (length % BLOCK_SIZE) != 0 || length > INT_MAX/15) {
     std::printf("length must be a positive multiple of %d and repeat > 0\n",
                 BLOCK_SIZE);
     return 1;
   }
 
+  const int pad_size=length+RADIUS;
   int *a = (int *)std::malloc((size_t)pad_size * sizeof(int));
   int *b = (int *)std::malloc((size_t)size * sizeof(int));
   if (a == NULL || b == NULL) {
@@ -42,26 +52,7 @@ int main(int argc, char *argv[]) {
 
   auto start = std::chrono::steady_clock::now();
   for (int r = 0; r < repeat; ++r) {
-    for (int base = 0; base < length; base += BLOCK_SIZE) {
-      int temp[BLOCK_SIZE + 2 * RADIUS];
-
-      for (int j = 0; j < BLOCK_SIZE; ++j) {
-        int gindex = base + j;
-        temp[j + RADIUS] = a[gindex];
-        if (j < RADIUS) {
-          temp[j] = (gindex < RADIUS) ? 0 : a[gindex - RADIUS];
-          temp[j + RADIUS + BLOCK_SIZE] = a[gindex + BLOCK_SIZE];
-        }
-      }
-
-      for (int j = 0; j < BLOCK_SIZE; ++j) {
-        int result = 0;
-        for (int offset = -RADIUS; offset <= RADIUS; ++offset) {
-          result += temp[j + RADIUS + offset];
-        }
-        b[base + j] = result;
-      }
-    }
+    stencil_1d(a,b,length);
   }
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
@@ -94,7 +85,8 @@ int main(int argc, char *argv[]) {
   }
 
   std::printf("%s\n", ok ? "PASS" : "FAIL");
+  const bool captured=stencil_state(a,b,length,repeat);
   std::free(a);
   std::free(b);
-  return ok ? 0 : 1;
+  return ok && captured ? 0 : 1;
 }

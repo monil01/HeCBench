@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME stencil1d
-    MODEL serial
-    SOURCES stencil_1d.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(stencil1d_serial LANGUAGES CXX)
+endif()
+add_executable(stencil1d-serial stencil_1d.cpp kernel.cpp state_io.cpp)
+target_compile_features(stencil1d-serial PRIVATE cxx_std_17)
+add_executable(stencil1d-accuracy accuracy.cpp kernel.cpp state_io.cpp)
+target_compile_features(stencil1d-accuracy PRIVATE cxx_std_17)
+include(CTest)
+add_test(NAME stencil1d-fixtures COMMAND stencil1d-accuracy --fixtures)
