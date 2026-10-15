@@ -4,13 +4,21 @@
 #include <random>
 #include "constants_types.h"
 #include "kernel.h"
+#include "state_io.h"
+#include <cerrno>
+#include <climits>
+#include <cmath>
 
 int main(int argc, char* argv[]) {
   if (argc != 2) {
     printf("Usage: %s <repeat>\n", argv[0]);
     return 1;
   }
-  const int repeat = atoi(argv[1]);
+  if(!*argv[1])return 1;
+  for(const char *p=argv[1];*p;++p)if(*p<'0'||*p>'9')return 1;
+  errno=0;char *end;long parsed=strtol(argv[1],&end,10);
+  if(errno||*end||parsed<1||parsed>INT_MAX)return 1;
+  const int repeat=(int)parsed;
 
   size_t forward_matrix_elem = (x_dim+1)*(y_dim+1)*batch*(states-1);
   size_t emissions_elem = (x_dim+1)*(y_dim+1)*batch*(states-1);
@@ -30,6 +38,10 @@ int main(int argc, char* argv[]) {
   lArray *h_like = (lArray*) malloc (likelihood_size);
   sArray *h_start = (sArray*) malloc (start_transitions_size);
 
+  if(!h_cur_forward||!h_emis||!h_trans||!h_like||!h_start) {
+    fprintf(stderr,"Allocation failed\n");
+    free(h_cur_forward);free(h_emis);free(h_trans);free(h_like);free(h_start);return 1;
+  }
   std::default_random_engine rng (123);
   std::uniform_real_distribution<double> dist (0.0, 1.0);
   for (int i = 0; i < x_dim+1; i++) {
@@ -74,7 +86,15 @@ int main(int argc, char* argv[]) {
   double *d_trans = (double*) h_trans;
   double *d_like = (double*) h_like;
   double *d_start = (double*) h_start;
-  double *d_next_forward = (double*) malloc (forward_matrix_size);
+  // Source left the entire alternating output allocation indeterminate.
+  // Define it as zero without copying/refreshing the matrices between cells.
+  double *owned_next=(double*)calloc(1,forward_matrix_size);
+  if(!owned_next) {
+    fprintf(stderr,"Allocation failed\n");
+    free(h_cur_forward);free(h_emis);free(h_trans);free(h_like);free(h_start);return 1;
+  }
+  double *d_next_forward=owned_next;
+  bool evidence_ok=phmm_save(0,repeat,0,h_cur_forward,owned_next,h_emis,h_trans,h_like,h_start);
 
   {
     // OMP teams and threads
@@ -102,6 +122,11 @@ int main(int argc, char* argv[]) {
     std::cout << "Total execution time " <<  milli.count() << " milliseconds\n" ;
   }
 
+  evidence_ok=phmm_save(1,repeat,d_cur_forward==(double*)h_cur_forward?0:1,
+                       h_cur_forward,owned_next,h_emis,h_trans,h_like,h_start)&&evidence_ok;
+  bool finite=true;
+  for(size_t i=0;i<forward_matrix_elem;++i)
+    if(!std::isfinite(((double*)h_cur_forward)[i]) || !std::isfinite(owned_next[i]))finite=false;
   double checkSum = 0.0;
   for (int i = 0; i < x_dim+1; i++) {
     for (int j = 0; j < y_dim+1; j++) {
@@ -122,7 +147,7 @@ int main(int argc, char* argv[]) {
   free(h_trans);
   free(h_like);
   free(h_start);
-  free(d_next_forward);
+  free(owned_next);
 
-  return 0;
+  return evidence_ok&&finite?0:1;
 }
