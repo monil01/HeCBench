@@ -1,8 +1,11 @@
-# histogram-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME histogram
-    MODEL omp
-    SOURCES histogram_compare_base.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+project(histogram_serial LANGUAGES CXX)
+add_executable(histogram-serial histogram_compare_base.cpp serial_state.cpp)
+add_executable(histogram-serial-check check.cpp source_cpu.cpp serial_state.cpp)
+foreach(target histogram-serial histogram-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-misleading-indentation -ffp-contract=off -ffunction-sections -fdata-sections)
+  target_link_options(${target} PRIVATE -Wl,--gc-sections)
+endforeach()
+enable_testing()
+add_test(NAME histogram-bounded COMMAND histogram-serial-check)

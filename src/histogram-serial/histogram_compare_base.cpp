@@ -32,6 +32,10 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <climits>
+#include <cerrno>
+#include <stdexcept>
+#include <new>
 #include "test_util.hpp"
 
 //---------------------------------------------------------------------
@@ -54,7 +58,6 @@ inline void DecodePixel(float4 &pixel, unsigned int (&bins)[ACTIVE_CHANNELS])
     samples[2] = pixel.z;
     samples[3] = pixel.w;
 
-    #pragma unroll
     for (int CHANNEL = 0; CHANNEL < ACTIVE_CHANNELS; ++CHANNEL)
         bins[CHANNEL] = (unsigned int) (samples[CHANNEL] * float(NUM_BINS));
 }
@@ -70,7 +73,6 @@ inline void DecodePixel(uchar4 pixel, unsigned int (&bins)[ACTIVE_CHANNELS])
     samples[3] = pixel.w;
 
 
-    #pragma unroll
     for (int CHANNEL = 0; CHANNEL < ACTIVE_CHANNELS; ++CHANNEL)
         bins[CHANNEL] = (unsigned int) (samples[CHANNEL]);
 }
@@ -184,6 +186,9 @@ void ParseTgaPixel(uchar4 &pixel, unsigned char *tga_pixel, int bytes)
 /**
  * Reads a .tga image file
  */
+static void TgaFailure(FILE* file,uchar4*& pixels,const char* message) {
+    fprintf(stderr,"%s\n",message);fclose(file);free(pixels);pixels=nullptr;exit(-1);
+}
 void ReadTga(uchar4* &pixels, int &width, int &height, const char *filename)
 {
     // Open the file
@@ -197,41 +202,38 @@ void ReadTga(uchar4* &pixels, int &width, int &height, const char *filename)
     // Parse header
     TgaHeader header;
     header.Parse(fptr);
+    if(feof(fptr)||ferror(fptr))TgaFailure(fptr,pixels,"Truncated TGA header");
 //    header.Display(stdout);
     width = header.width;
     height = header.height;
+    if(width<=0||height<=0)TgaFailure(fptr,pixels,"Invalid TGA dimensions");
 
     // Verify compatibility
     if (header.datatypecode != 2 && header.datatypecode != 10)
     {
-        fprintf(stderr, "Can only handle image type 2 and 10\n");
-        exit(-1);
+        TgaFailure(fptr,pixels,"Can only handle image type 2 and 10");
     }
     if (header.bitsperpixel != 16 && header.bitsperpixel != 24 && header.bitsperpixel != 32)
     {
-        fprintf(stderr, "Can only handle pixel depths of 16, 24, and 32\n");
-        exit(-1);
+        TgaFailure(fptr,pixels,"Can only handle pixel depths of 16, 24, and 32");
     }
     if (header.colormaptype != 0 && header.colormaptype != 1)
     {
-        fprintf(stderr, "Can only handle color map types of 0 and 1\n");
-        exit(-1);
+        TgaFailure(fptr,pixels,"Can only handle color map types of 0 and 1");
     }
 
     // Skip unnecessary header info
-    int skip_bytes = header.idlength + (header.colormaptype * header.colormaplength);
-    fseek(fptr, skip_bytes, SEEK_CUR);
+    int skip_bytes = static_cast<unsigned char>(header.idlength) + (header.colormaptype * header.colormaplength);
+    if(skip_bytes<0||fseek(fptr,skip_bytes,SEEK_CUR))TgaFailure(fptr,pixels,"Invalid TGA skip");
 
     // Read the image
     int pixel_bytes = header.bitsperpixel / 8;
 
     // Allocate and initialize pixel data
     size_t image_bytes = width * height * sizeof(uchar4);
-    if ((pixels == NULL) && ((pixels = (uchar4*) malloc(image_bytes)) == NULL))
-    {
-        fprintf(stderr, "malloc of image failed\n");
-        exit(-1);
-    }
+    void* resized=realloc(pixels,image_bytes);
+    if(!resized)TgaFailure(fptr,pixels,"malloc of image failed");
+    pixels=static_cast<uchar4*>(resized);
     memset(pixels, 0, image_bytes);
 
     // Parse pixels
@@ -244,8 +246,7 @@ void ReadTga(uchar4* &pixels, int &width, int &height, const char *filename)
             // Uncompressed
             if (fread(tga_pixel, 1, pixel_bytes, fptr) != pixel_bytes)
             {
-                fprintf(stderr, "Unexpected end of file at pixel %d  (uncompressed)\n", current_pixel);
-                exit(-1);
+                TgaFailure(fptr,pixels,"Unexpected end of file (uncompressed)");
             }
             ParseTgaPixel(pixels[current_pixel], tga_pixel, pixel_bytes);
             current_pixel++;
@@ -255,10 +256,10 @@ void ReadTga(uchar4* &pixels, int &width, int &height, const char *filename)
             // Compressed
             if (fread(tga_pixel, 1, pixel_bytes + 1, fptr) != pixel_bytes + 1)
             {
-                fprintf(stderr, "Unexpected end of file at pixel %d (compressed)\n", current_pixel);
-                exit(-1);
+                TgaFailure(fptr,pixels,"Unexpected end of file (compressed)");
             }
             int run_length = tga_pixel[0] & 0x7f;
+            if(current_pixel+run_length>=width*height)TgaFailure(fptr,pixels,"TGA run exceeds image bounds");
             ParseTgaPixel(pixels[current_pixel], &(tga_pixel[1]), pixel_bytes);
             current_pixel++;
 
@@ -278,8 +279,7 @@ void ReadTga(uchar4* &pixels, int &width, int &height, const char *filename)
                 {
                     if (fread(tga_pixel, 1, pixel_bytes, fptr) != pixel_bytes)
                     {
-                        fprintf(stderr, "Unexpected end of file at pixel %d (normal)\n", current_pixel);
-                        exit(-1);
+                        TgaFailure(fptr,pixels,"Unexpected end of file (normal)");
                     }
                     ParseTgaPixel(pixels[current_pixel], tga_pixel, pixel_bytes);
                     current_pixel++;
@@ -434,7 +434,10 @@ void RunTest(
         printf("%.3f, ", avg_us); fflush(stdout);
     }
 
-    //AssertEquals(0, compare);
+    // CUDA asserts this comparison; the OMP copy had accidentally disabled it.
+    AssertEquals(0, compare);
+    // Also check the ACTUAL final timed result, not just the warmup.
+    AssertEquals(0, CompareDeviceResults(h_hist,d_hist,ACTIVE_CHANNELS*NUM_BINS,true,false));
 }
 
 
@@ -463,7 +466,10 @@ void TestMethods(
 
 
     // Compute reference cpu histogram
+    if(!h_hist||!d_hist)throw std::bad_alloc();
     HistogramGold<ACTIVE_CHANNELS, NUM_BINS>(h_pixels, width, height, h_hist);
+    serial_input(h_pixels,pixel_bytes,sizeof(PixelType)==1?1:(sizeof(PixelType)==4?2:3),
+                 width,height,ACTIVE_CHANNELS,timing_iterations,h_hist);
 
     // Store timings
     std::vector<std::pair<std::string, double> > timings;
@@ -554,7 +560,7 @@ void TestGenres(
 /**
  * Main
  */
-int main(int argc, char **argv)
+int histogram_main(int argc, char **argv)
 {
     // Initialize command line
     CommandLineArgs args(argc, argv);
@@ -587,6 +593,20 @@ int main(int argc, char **argv)
     args.GetCmdLineArgument("height", height);
     args.GetCmdLineArgument("width", width);
     args.GetCmdLineArgument("entropy", entropy_reduction);
+    // Preserve valid source CLI values, but reject malformed/undefined work.
+    for(size_t k=0;k<args.keys.size();++k) {
+        const std::string& key=args.keys[k];
+        if(key=="i"||key=="height"||key=="width"||key=="entropy") {
+            const char* s=args.values[k].c_str();char* end=nullptr;errno=0;
+            long value=strtol(s,&end,10);
+            if(errno||end==s||*end||value<INT_MIN||value>INT_MAX)
+                throw std::runtime_error("invalid numeric argument");
+        }
+    }
+    if(width<=0||height<=0||timing_iterations<=0||entropy_reduction < -1||
+       uint64_t(width)*height>INT_MAX||
+       (filename.empty()&&uint64_t(width)*height*4*(g_report?15:(uint64_t(entropy_reduction)+1))>INT_MAX))
+        throw std::runtime_error("invalid dimensions/repetitions/entropy or source signed-counter overflow");
 
     // Initialize device
     args.DeviceInit();
@@ -657,8 +677,14 @@ int main(int argc, char **argv)
     }
 
     free(uchar4_pixels);
+    serial_close();
 
     printf("\n\n");
 
     return 0;
+}
+
+int main(int argc,char**argv) {
+    try{return histogram_main(argc,argv);}
+    catch(const std::exception& e){fprintf(stderr,"Histogram error: %s\n",e.what());return 2;}
 }

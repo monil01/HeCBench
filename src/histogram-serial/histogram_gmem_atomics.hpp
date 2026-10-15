@@ -1,4 +1,4 @@
-#include "omp_serial_stub.h"
+#include "serial_state.hpp"
 /******************************************************************************
  * Copyright (c) 2011-2018, NVIDIA CORPORATION.  All rights reserved.
  *
@@ -49,6 +49,8 @@ double run_gmem_atomics(
   auto start = std::chrono::steady_clock::now();
 
   unsigned int *part_hist = (unsigned int *) malloc (total_blocks * NUM_PARTS * sizeof(unsigned int));
+  if(!part_hist)throw std::bad_alloc();
+  SerialWork work;
   {
     // FM-3: OMP kernel was launched as (total_blocks teams, 128 threads/team).
     // In serial, omp_get_team_num() and omp_get_thread_num() both return 0,
@@ -58,10 +60,12 @@ double run_gmem_atomics(
     const int nt = 128;
     for (int g = 0; g < total_blocks; g++) {
       unsigned int* out = part_hist + g*NUM_PARTS;
-      // Zero this team's slot once (all t collectively did this in parallel).
-      for (int i = 0; i < ACTIVE_CHANNELS * NUM_BINS; i++)
-        out[i] = 0;
+      // All lane clears finish before updates (source barrier).
+      for (int t = 0; t < nt; ++t)
+        for (int i = t; i < ACTIVE_CHANNELS * NUM_BINS; i += nt)
+        { out[i] = 0; ++work.clears; }
       for (int t = 0; t < nt; t++) {
+        ++work.lanes;
         int gid = g * nt + t;
         int x = gid % nx;
         int y = gid / nx;
@@ -72,11 +76,11 @@ double run_gmem_atomics(
           for (int row = y; row < height; row += ny)
           {
             PixelType pixel = image[row * width + col];
+            ++work.pixels;
 
             unsigned int bins[ACTIVE_CHANNELS];
             DecodePixel<NUM_BINS>(pixel, bins);
 
-#pragma unroll
             for (int CHANNEL = 0; CHANNEL < ACTIVE_CHANNELS; ++CHANNEL)
               out[(NUM_BINS * CHANNEL) + bins[CHANNEL]]++;
           }
@@ -86,9 +90,9 @@ double run_gmem_atomics(
 
 #ifdef DEBUG
     printf("partial histogram:\n");
-    for (int i = 0; i < total_blocks * NUM_PARTS; i++) {
-      printf("%u\n", part_hist[i]);
-    }
+    for (int g = 0; g < total_blocks; ++g)
+      for (int i = 0; i < ACTIVE_CHANNELS * NUM_BINS; ++i)
+        printf("%u\n", part_hist[g*NUM_PARTS+i]);
 #endif
 
 
@@ -96,15 +100,20 @@ double run_gmem_atomics(
     {
       unsigned int total = 0;
       for (int j = 0; j < total_blocks; j++)
-        total += part_hist[i + NUM_PARTS * j];
+      { total += part_hist[i + NUM_PARTS * j]; ++work.reductions; }
 
       d_hist[i] = total;
     }
   }
+  auto computed = std::chrono::steady_clock::now();
+  // Optional complete-state I/O is outside timing; allocation, computation and
+  // free retain their original timed work, measured in two real intervals.
+  serial_observe(part_hist,d_hist,sizeof(PixelType)==1?1:(sizeof(PixelType)==4?2:3),
+                 2,width,height,ACTIVE_CHANNELS,NUM_BINS,warmup,work);
+  auto releasing = std::chrono::steady_clock::now();
   free(part_hist);
-
   auto end = std::chrono::steady_clock::now();
-  std::chrono::duration<double> elapsed_seconds = end-start;
+  std::chrono::duration<double> elapsed_seconds = (computed-start)+(end-releasing);
   float elapsed_millis = elapsed_seconds.count()  * 1000;
 
   return elapsed_millis;
