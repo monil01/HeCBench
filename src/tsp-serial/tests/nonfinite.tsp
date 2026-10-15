@@ -1,0 +1,8 @@
+NAME : nonfinite
+COMMENT : invalid CLI fixture
+TYPE : TSP
+DIMENSION : 100
+EDGE_WEIGHT_TYPE : EUC_2D
+NODE_COORD_SECTION
+1 nan 0
+EOF
