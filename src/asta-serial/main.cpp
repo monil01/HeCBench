@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 /*
  * Copyright (c) 2016 University of Cordoba and University of Illinois
  * All rights reserved.
@@ -40,10 +39,82 @@
 #include <vector>
 #include <algorithm>  // for_each
 #include <chrono>
+#include <cerrno>
+#include <climits>
+#include <cstdint>
+#include <string>
 
 #include "support/common.h"
 #include "support/verify.h"
 
+// Legal scalar schedule of the original dynamic team queue: one team completes
+// its barrier phases before the next team executes. No cycle/transpose shortcut.
+void transpose_cycles(const int A,const int B,const int b,const int blocks,
+                      const int threads,FP* input,int* finished,int* head) {
+  const int m=A*B-1;
+  for(int team=0;team<blocks;++team) {
+    int lmem[2];
+    FP data[256][4],backup[256][4];
+    lmem[1]=(*head)++; // lane-zero atomic fetch, then team barrier
+    while(lmem[1]<m) {
+      int next=(lmem[1]*A)-m*(lmem[1]/B);
+      if(next==lmem[1]) { lmem[1]=(*head)++; continue; }
+      for(int tid=0;tid<threads;++tid) {
+        int i=tid;
+        if(i<b) data[tid][0]=input[lmem[1]*b+i];
+        i+=threads; if(i<b) data[tid][1]=input[lmem[1]*b+i];
+        i+=threads; if(i<b) data[tid][2]=input[lmem[1]*b+i];
+        // OMP typo assigned num_threads here; authoritative CUDA loads input.
+        i+=threads; if(i<b) data[tid][3]=input[lmem[1]*b+i];
+      }
+      lmem[0]=finished[lmem[1]]; // lane-zero atomic read and barrier
+      for(;lmem[0]==0;next=(next*A)-m*(next/B)) {
+        // Every logical lane's four backups precede the exchange and writes.
+        for(int tid=0;tid<threads;++tid) {
+          int i=tid;
+          if(i<b) backup[tid][0]=input[next*b+i];
+          i+=threads; if(i<b) backup[tid][1]=input[next*b+i];
+          i+=threads; if(i<b) backup[tid][2]=input[next*b+i];
+          i+=threads; if(i<b) backup[tid][3]=input[next*b+i];
+        }
+        lmem[0]=finished[next]; finished[next]=1; // atomic capture/exchange
+        if(!lmem[0]) {
+          for(int tid=0;tid<threads;++tid) {
+            int i=tid;
+            if(i<b) input[next*b+i]=data[tid][0];
+            i+=threads; if(i<b) input[next*b+i]=data[tid][1];
+            i+=threads; if(i<b) input[next*b+i]=data[tid][2];
+            i+=threads; if(i<b) input[next*b+i]=data[tid][3];
+          }
+        }
+        for(int tid=0;tid<threads;++tid) {
+          int i=tid;
+          if(i<b) data[tid][0]=backup[tid][0];
+          i+=threads; if(i<b) data[tid][1]=backup[tid][1];
+          i+=threads; if(i<b) data[tid][2]=backup[tid][2];
+          i+=threads; if(i<b) data[tid][3]=backup[tid][3];
+        }
+      }
+      lmem[1]=(*head)++; // all lanes finish before next shared queue claim
+    }
+  }
+}
+
+static int integer(const char* text) {
+  errno=0; char* end=nullptr; const long n=strtol(text,&end,10);
+  if(errno || end==text || *end || n<0 || n>INT_MAX) {
+    fprintf(stderr,"Expected nonnegative int argument: %s\n",text); exit(1);
+  }
+  return static_cast<int>(n);
+}
+static bool save(const char* directory,const char* name,const void* data,size_t bytes) {
+  if(!directory) return true;
+  const std::string path=std::string(directory)+"/"+name;
+  FILE* fp=fopen(path.c_str(),"wb");
+  if(!fp) return false;
+  const bool ok=fwrite(data,1,bytes,fp)==bytes;
+  return fclose(fp)==0 && ok;
+}
 
 // Params ---------------------------------------------------------------------
 struct Params {
@@ -73,18 +144,27 @@ struct Params {
           usage();
           exit(0);
           break;
-        case 'i': n_gpu_threads  = atoi(optarg); break;
-        case 'g': n_gpu_blocks = atoi(optarg); break;
-        case 'w': n_warmup      = atoi(optarg); break;
-        case 'r': n_reps        = atoi(optarg); break;
-        case 'm': m             = atoi(optarg); break;
-        case 'n': n             = atoi(optarg); break;
-        case 's': s             = atoi(optarg); break;
+        case 'i': n_gpu_threads  = integer(optarg); break;
+        case 'g': n_gpu_blocks = integer(optarg); break;
+        case 'w': n_warmup      = integer(optarg); break;
+        case 'r': n_reps        = integer(optarg); break;
+        case 'm': m             = integer(optarg); break;
+        case 'n': n             = integer(optarg); break;
+        case 's': s             = integer(optarg); break;
         default:
             fprintf(stderr, "\nUnrecognized option!\n");
             usage();
-            exit(0);
+            exit(1);
       }
+    }
+    if(optind!=argc || n_gpu_threads<=0 || n_gpu_threads>256 || n_gpu_blocks<=0 ||
+       n_reps<=0 || m<=0 || n<=0 || s<=0 || s>4*n_gpu_threads || n_warmup>INT_MAX-n_reps) {
+      fprintf(stderr,"Invalid shape/worker/repetition contract (s must be <=4*threads)\n"); exit(1);
+    }
+    const int64_t tiles=(static_cast<int64_t>(n)-1)/s+1;
+    const int64_t cells=static_cast<int64_t>(m)*tiles;
+    if(cells>INT_MAX/s || (cells-1)*m>INT_MAX || cells-1>INT_MAX-n_gpu_blocks) {
+      fprintf(stderr,"Shape overflows original signed-int indexing/queue\n"); exit(1);
     }
   }
 
@@ -140,10 +220,31 @@ int main(int argc, char **argv) {
   int *h_finished = (int *)malloc(finished_size_bytes);
   int *h_head = (int *)malloc(sizeof(int));
   FP *h_in_backup = (FP *)malloc(in_size_bytes);
+  FP *source_expected = (FP *)malloc(in_size_bytes);
+  if(!h_in_out || !h_finished || !h_head || !h_in_backup || !source_expected) {
+    free(h_in_out); free(h_finished); free(h_head); free(h_in_backup); free(source_expected);
+    fprintf(stderr,"Allocation failed\n"); return 2;
+  }
 
   // Initialize
   read_input(h_in_out, p);
   memcpy(h_in_backup, h_in_out, in_size_bytes); // Backup for reuse across iterations
+  // Validation-only out-of-place source CPU oracle. Never used by production
+  // cycle kernel/reset; every repetition still executes all original work.
+  cpu_soa_asta(h_in_backup,source_expected,tiled_n*p.s,p.m,p.s);
+  const char* evidence=getenv("ASTA_EVIDENCE_DIR");
+  if(!save(evidence,"input.bin",h_in_backup,in_size_bytes) ||
+     !save(evidence,"source.bin",source_expected,in_size_bytes)) {
+    fprintf(stderr,"Cannot save requested evidence\n"); return 2;
+  }
+  FILE* records=nullptr;
+  if(evidence) {
+    const std::string path=std::string(evidence)+"/repetitions.csv";
+    records=fopen(path.c_str(),"w"); if(!records) return 2;
+    fprintf(records,"rep,timed,head,finished,exact_source_match\n");
+  }
+  bool ok=true;
+  int completed=0;
 
   const int A = p.m;
   const int B = tiled_n;
@@ -161,104 +262,23 @@ int main(int argc, char **argv) {
 
      auto start = std::chrono::steady_clock::now();
 
-      {
-        int lmem[2];
-        {
-          const int tid = omp_get_thread_num();
-          int       m   = A * B - 1;
-
-          if(tid == 0) {// Dynamic fetch
-            lmem[1] = h_head[0]++;
-          }
-
-          while(lmem[1] < m) {
-            int next_in_cycle = (lmem[1] * A) - m * (lmem[1] / B);
-            if(next_in_cycle == lmem[1]) {
-              if(tid == 0) {// Dynamic fetch
-                lmem[1] = h_head[0]++;
-              }
-              continue;
-            }
-            FP   data1, data2, data3, data4;
-            int i = tid;
-            if(i < b)
-              data1 = h_in_out[lmem[1] * b + i];
-            i += omp_get_num_threads();
-            if(i < b)
-              data2 = h_in_out[lmem[1] * b + i];
-            i += omp_get_num_threads();
-            if(i < b)
-              data3 = h_in_out[lmem[1] * b + i];
-            i += omp_get_num_threads();
-            if(i < b)
-              data4 = omp_get_num_threads();
-
-            if(tid == 0) {
-              lmem[0] = h_finished[lmem[1]];
-            }
-
-            for(; lmem[0] == 0; next_in_cycle = (next_in_cycle * A) - m * (next_in_cycle / B)) {
-              FP backup1, backup2, backup3, backup4;
-              i = tid;
-              if(i < b)
-                backup1 = h_in_out[next_in_cycle * b + i];
-              i += omp_get_num_threads();
-              if(i < b)
-                backup2 = h_in_out[next_in_cycle * b + i];
-              i += omp_get_num_threads();
-              if(i < b)
-                backup3 = h_in_out[next_in_cycle * b + i];
-              i += omp_get_num_threads();
-              if(i < b)
-                backup4 = h_in_out[next_in_cycle * b + i];
-
-              if(tid == 0) {
-                {
-                  lmem[0] = h_finished[next_in_cycle];
-                  h_finished[next_in_cycle] = (int)1;
-                }
-              }
-
-              if(!lmem[0]) {
-                i = tid;
-                if(i < b)
-                  h_in_out[next_in_cycle * b + i] = data1;
-                i += omp_get_num_threads();
-                if(i < b)
-                  h_in_out[next_in_cycle * b + i] = data2;
-                i += omp_get_num_threads();
-                if(i < b)
-                  h_in_out[next_in_cycle * b + i] = data3;
-                i += omp_get_num_threads();
-                if(i < b)
-                  h_in_out[next_in_cycle * b + i] = data4;
-              }
-              i = tid;
-              if(i < b)
-                data1 = backup1;
-              i += omp_get_num_threads();
-              if(i < b)
-                data2 = backup2;
-              i += omp_get_num_threads();
-              if(i < b)
-                data3 = backup3;
-              i += omp_get_num_threads();
-              if(i < b)
-                data4 = backup4;
-            }
-
-            if(tid == 0) { // Dynamic fetch
-              lmem[1] = h_head[0]++;
-            }
-          }
-        }
-      }
+      transpose_cycles(A,B,b,blocks,threads,h_in_out,h_finished,h_head);
 
       auto end = std::chrono::steady_clock::now();
       if (rep >= p.n_warmup) 
         time += std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
 
-    // Copy back 
+      // Untimed full actual-array and queue/flag validation on EVERY run.
+      const bool exact=memcmp(h_in_out,source_expected,in_size_bytes)==0;
+      int marked=0;
+      for(int index=0;index<finished_size;++index) {
+        const bool moved=(index%B)*A+index/B!=index;
+        if(h_finished[index]!=static_cast<int>(moved)) ok=false;
+        marked+=h_finished[index];
+      }
+      if(!exact || h_head[0]!=finished_size-1+blocks) ok=false;
+      if(records && fprintf(records,"%d,%d,%d,%d,%d\n",rep,rep>=p.n_warmup,h_head[0],marked,exact)<0) ok=false;
+      ++completed;
     }
 
     printf("Average kernel execution time %lf (s)\n", (time * 1e-9) / p.n_reps);
@@ -266,13 +286,25 @@ int main(int argc, char **argv) {
 
   // Verify
   int status = verify(h_in_out, h_in_backup, tiled_n * p.s, p.m, p.s);
-  printf("%s\n", (status == 0) ? "PASS" : "FAIL");
+  ok=ok && status==0 && completed==p.n_warmup+p.n_reps;
+  if(!save(evidence,"output.bin",h_in_out,in_size_bytes) ||
+     !save(evidence,"finished.bin",h_finished,finished_size_bytes)) ok=false;
+  if(records && fclose(records)!=0) ok=false;
+  char summary[1024];
+  const int count=snprintf(summary,sizeof(summary),
+    "{\"A\":%d,\"B\":%d,\"b\":%d,\"n\":%d,\"blocks\":%d,\"threads\":%d,\"warmups\":%d,"
+    "\"repeats\":%d,\"completed\":%d,\"elements\":%d,\"head\":%d,\"fp_bytes\":%zu,\"pass\":%s}\n",
+    A,B,b,p.n,blocks,threads,p.n_warmup,p.n_reps,completed,in_size,h_head[0],sizeof(FP),ok?"true":"false");
+  if(count<0 || static_cast<size_t>(count)>=sizeof(summary) ||
+     !save(evidence,"counts.json",summary,static_cast<size_t>(count))) ok=false;
+  printf("%s\n", ok ? "PASS" : "FAIL");
 
   // Free memory
   free(h_in_out);
   free(h_finished);
   free(h_head);
   free(h_in_backup);
+  free(source_expected);
 
-  return 0;
+  return ok ? 0 : 3;
 }
