@@ -22,39 +22,22 @@ void regex_error(int i) {
 char * stringify(char * nonull, int j) {
   char * proper = (char*)malloc(j+2);   
   memcpy(proper, nonull, j);
-  proper[j+1] = '\0';
+  proper[j] = '\0';
   return proper;
 }
 
 void insertIntoComplexRe(char ** complexRe, int where, int * len, const char * toInsert) {
-  char * buf;
   int insertLen = strlen(toInsert);
-  int i = where;
-
-  /* enough space for complexRe+the new range */
-  *len = *len+(insertLen+1);
-  *complexRe = (char*)realloc(*complexRe, *len);
-
-  /* buffer the rest */
-  buf = (char*)malloc(*len);
-  int k;
-  for (k = i+2; k < *len-(insertLen+1); k++) {
-    buf[k-(i+2)] = DEREF(complexRe,k);
-  }
-
-  /* insert the string */
-
-  for (k = 0; k < insertLen; k++) {
-    DEREF(complexRe, i++) = toInsert[k];
-  }
-
-  /* put the buffer back in */
-
-  for (k = i; k < *len; k++) {
-    DEREF(complexRe,k) = buf[k-i];
-  }
-
-  free(buf);
+  int tail = *len - where - 2;
+  if (tail < 0) regex_error(where);
+  int newLen = *len - 2 + insertLen;
+  char *replacement = (char*)malloc((size_t)newLen+1);
+  memcpy(replacement, *complexRe, where);
+  memcpy(replacement+where, toInsert, insertLen);
+  memcpy(replacement+where+insertLen, *complexRe+where+2, (size_t)tail+1);
+  free(*complexRe);
+  *complexRe = replacement;
+  *len = newLen;
 }
 
 void handle_escape(SimpleReBuilder * builder, char ** complexRe, int * len, int * bi, int * ci) {
@@ -62,7 +45,7 @@ void handle_escape(SimpleReBuilder * builder, char ** complexRe, int * len, int 
   int i = *ci;
   int j = *bi;
 
-  if (i+1 > *len)
+  if (i+1 >= *len)
     regex_error(i);
 
   i++; //go to escaped character and ignore '/'
@@ -110,7 +93,7 @@ void putRange(SimpleReBuilder * builder, char start, char end, int * bi) {
 
   builder->re[i++] = PAREN_OPEN;
   builder->re[i++] = start;
-  char k;
+  int k;
   for (k = start+1; k <= end; k++) {
     builder->re[i++] = ALTERNATE;
     builder->re[i++] = k;
@@ -123,7 +106,7 @@ void putRange(SimpleReBuilder * builder, char start, char end, int * bi) {
 void handle_range(SimpleReBuilder * builder, char * complexRe, int len, int * bi, int * ci) {
 
   int i = *ci;
-  if (complexRe[i+4] != ']' || complexRe[i+2] != '-' || complexRe[i+1] > complexRe[i+3] || complexRe[i+1] <= 0x20) {
+  if (i+4 >= len || complexRe[i+4] != ']' || complexRe[i+2] != '-' || complexRe[i+1] > complexRe[i+3] || complexRe[i+1] <= 0x20) {
     fprintf(stderr, "Invalid range at character %d\n", i);
     exit(1);
   }
@@ -139,6 +122,10 @@ SimpleReBuilder * simplifyRe(char ** complexRe, SimpleReBuilder * builder) {
 
   int i,j;
   for (i = 0, j = 0; i < len; i++, j++) {
+    if (j+3 >= builder->size) {
+      builder->size = j+len+4;
+      builder->re = (char*)realloc(builder->re, builder->size);
+    }
     switch(DEREF(complexRe, i)) {
 
       case '\\':

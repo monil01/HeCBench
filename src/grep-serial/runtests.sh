@@ -14,48 +14,48 @@ teststrings=(
 ".*\?" "t*hi.\?"
 );
 
-prog=main
-
-# no stale file ?
-#rm -f RESULTS
-
-date >> RESULTS
-echo "" >> RESULTS
+# Original CUDA suite: every ordinary pattern runs twice (the first diff
+# was untallied), followed by one .* pass for every authentic input file.
+set -u
+prog=${GREP_PROGRAM:-./main}
+logdir=${GREP_LOG_DIR:-.}
+mkdir -p "$logdir"
+work=$(mktemp -d "$logdir/grep-suite.XXXXXX") || exit 1
+trap 'rm -f "$work/actual" "$work/expected"; rmdir "$work"' EXIT
+date >> "$logdir/RESULTS"
 pass=1
-
-len=${#teststrings[@]} 
-
-FILES=../grep-cuda/testcases/*
-
-#loop over all test cases
-for file in $FILES
-do
-	for ((i=0; i<len; i++))
-	do
-		testcase=${teststrings[$i]}
-		if diff <(./$prog -f $file $testcase) <(egrep -x $testcase $file) >> RESULTS; then
-			cat /dev/null
-		else
-			pass=0
-			echo "Test Failed $testcase for $file"
-		fi
-	done
-done
-
-#special test for .*
-for file in $FILES
-do	
-	if diff <(./$prog -f $file '.*') <(egrep -x '.*' $file) >> RESULTS; then
-		cat /dev/null
-	else
-		pass=0
-		echo "Test Failed .*"
-	fi
-done
-
-if [ $pass -eq "1" ]; then
-		echo "All tests passed" >> RESULTS
+cases=0
+shopt -s nullglob
+files=(./testcases/*)
+if [ ${#files[@]} -ne 4 ]; then
+  echo "Missing authentic four-file DVC corpus" >&2
+  exit 1
 fi
-	
-echo "------------" >> RESULTS
+run_case() {
+  local file=$1 pattern=$2 code
+  cases=$((cases+1))
+  if "$prog" -f "$file" "$pattern" > "$work/actual"; then :; else
+    echo "Native error: $file $pattern" >&2; pass=0; return
+  fi
+  grep -E -x -- "$pattern" "$file" > "$work/expected"
+  code=$?
+  if [ "$code" -gt 1 ]; then echo "Oracle error" >&2; pass=0; return; fi
+  if ! diff "$work/actual" "$work/expected" >> "$logdir/RESULTS"; then
+    echo "Test Failed $pattern for $file" >&2; pass=0
+  fi
+}
+for file in "${files[@]}"; do
+  for pattern in "${teststrings[@]}"; do
+    run_case "$file" "$pattern"
+    run_case "$file" "$pattern"
+  done
+done
+for file in "${files[@]}"; do run_case "$file" '.*'; done
+if [ "$pass" -eq 1 ]; then
+  echo "All tests passed: $cases exact output comparisons" | tee -a "$logdir/RESULTS"
+else
+  echo "FAILED: $cases comparisons" | tee -a "$logdir/RESULTS"
+fi
+echo "------------" >> "$logdir/RESULTS"
+[ "$pass" -eq 1 ]
 

@@ -8,8 +8,8 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = pnfa.cpp main.cpp putil.cpp regex.cpp nfautil.cpp
-obj     = pnfa.o main.o putil.o regex.o nfautil.o
+source  = engine.cpp main.cpp regex.cpp nfautil.cpp
+obj     = engine.o main.o regex.o nfautil.o
 
 CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
 
@@ -25,14 +25,20 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp engine.h pnfa.cpp putil.cpp pnfa.h nfautil.h regex.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj) accuracy
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 
+	$(LAUNCHER) ./runtests.sh
+
+accuracy: accuracy.cpp engine.cpp nfautil.cpp regex.cpp source_cpu.h engine.h pnfa.cpp putil.cpp
+	$(CC) $(CFLAGS) accuracy.cpp engine.cpp nfautil.cpp regex.cpp -o $@ $(LDFLAGS)
+
+check: accuracy
+	./accuracy

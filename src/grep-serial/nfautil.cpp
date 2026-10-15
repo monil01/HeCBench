@@ -330,7 +330,7 @@ re2post(char *re)
         break;
     }
   }
-  if(p != paren)
+  if(p != paren || natom == 0)
     return NULL;
   while(--natom > 0)
     *dst++ = CONCATENATE;
@@ -341,35 +341,25 @@ re2post(char *re)
   return buf;
 }
 
-void readFile (char *fileName, char ***lines, int *lineIndex) {
-
-  FILE *fp = fopen(fileName, "r");
-  char *source = NULL;
-  if (fp != NULL) {
-    /* Go to the end of the file. */
-    if (fseek(fp, 0L, SEEK_END) == 0) {
-      /* Get the size of the file. */
-      long bufsize = ftell(fp);
-      if (bufsize == -1) { /* Error */ }
-
-      /* Allocate our buffer to that size. */
-      source = (char *) malloc(sizeof(char) * (bufsize + 1));
-
-      /* Go back to the start of the file. */
-      if (fseek(fp, 0L, SEEK_SET) == 0) { /* Error */ }
-
-      /* Read the entire file into memory. */
-      size_t newLen = fread(source, sizeof(char), bufsize, fp);
-      if (newLen == 0) {
-        fputs("Error reading file", stderr);
-      } else {
-        source[newLen] = '\0'; /* Just to be safe. */
-      }
-    }
-    fclose(fp);
+void readFile(char *fileName, char ***lines, int *lineIndex) {
+  FILE *fp = fopen(fileName, "rb");
+  if (!fp) { perror(fileName); exit(1); }
+  if (fseek(fp, 0, SEEK_END)) { perror("seek"); exit(1); }
+  long size = ftell(fp);
+  if (size < 0 || size > 0x7fffffffL || fseek(fp, 0, SEEK_SET)) {
+    fprintf(stderr, "Invalid source file size\n"); exit(1);
   }
-
-  *lines = (char **)  malloc (sizeof(char *) * 1); 
+  char *source = (char*)malloc((size_t)size+1);
+  if (!source || fread(source, 1, size, fp) != (size_t)size || ferror(fp)) {
+    fprintf(stderr, "Error reading file\n"); exit(1);
+  }
+  fclose(fp);
+  if (memchr(source, 0, size)) {
+    fprintf(stderr, "Embedded NUL is outside source text contract\n"); exit(1);
+  }
+  source[size] = 0;
+  *lines = (char**)malloc(sizeof(char*));
+  if (!*lines) { fprintf(stderr, "Allocation failed\n"); exit(1); }
   **lines = source;
   *lineIndex = 1;
 }
@@ -382,14 +372,14 @@ void usage(const char* progname) {
   printf("  -s  View simplified expression then exit\n");
   printf("  -t  Print timing data\n");
   printf("  -f <FILE> --file Input file to be matched\n");  
-  printf("  -r <FILE> --regex Input file with regexs\n");  
+  printf("  -r <FILE> --regex Unsupported in original driver (rejected)\n");
   printf("  -? This message\n");
-  printf("[pattern] required only if -r or --regex is not used\n");
+  printf("Exactly one [pattern] is required\n");
 }
 
 
 void parseCmdLine(int argc, char **argv, int *visualize, int *postfix, int *time, int *simplified, char **fileName, char **regexFile) {
-  if (argc < 3) {
+  if (argc < 2) {
     usage(argv[0]);
     exit(EXIT_SUCCESS);
   }
@@ -439,7 +429,7 @@ void parseCmdLine(int argc, char **argv, int *visualize, int *postfix, int *time
 
       default: 
         usage(argv[0]);
-        exit(EXIT_SUCCESS);
+        exit(opt == '?' && (strcmp(argv[optind-1], "--help") == 0 || strcmp(argv[optind-1], "-?") == 0) ? 0 : 1);
     } 
   }  
 

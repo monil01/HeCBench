@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 /*
  * Regular expression implementation.
  * Supports only ( | ) * + ?.  No escapes.
@@ -34,190 +33,104 @@
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#include "pnfa.h"
-#include "cycleTimer.h"
-#include "pnfa.cpp"
+#include "engine.h"
+#include <chrono>
 
+static double currentSeconds() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
-int checkCmdLine(int argc, char **argv, char **fileName, char **regexFile, int *time) {
-  int visualize, simplified, postfix;
-  SimpleReBuilder builder;
-  State *start;
-
-  parseCmdLine(argc, argv, &visualize, &postfix, time, &simplified, fileName, regexFile);
-
-  // argv index at which regex is present
-  int regexIndex = 1 + visualize + postfix + *time + simplified;
-  if (fileName != NULL)
-    regexIndex += 2;
-
-  if (argc <= regexIndex) {
-    usage (argv[0]);
-    exit(EXIT_SUCCESS);
+int main(int argc, char **argv) {
+  int visualize, postfix, timerOn, simplified;
+  char *fileName = NULL, *regexFile = NULL;
+  parseCmdLine(argc, argv, &visualize, &postfix, &timerOn, &simplified,
+               &fileName, &regexFile);
+  if (regexFile || optind + 1 != argc) {
+    fprintf(stderr, "Exactly one command-line regex required; -r is not implemented in source.\n");
+    return 1;
   }
-
-  char * regexBuffer = (char*)malloc(strlen(argv[regexIndex])+1);
-  strcpy(regexBuffer, argv[regexIndex]);
-  simplifyRe(&regexBuffer, &builder);
-  free(regexBuffer);
-
+  char *raw = strdup(argv[optind]);
+  SimpleReBuilder builder;
+  simplifyRe(&raw, &builder);
+  free(raw);
   char *post = re2post(builder.re);
-  if(post == NULL){
-    fprintf(stderr, "bad regexp %s\n", argv[regexIndex]);
+  if (!post || !*post) {
+    fprintf(stderr, "bad regexp %s\n", argv[optind]);
+    _simpleReBuilder(&builder);
+    return 1;
+  }
+  if (simplified || postfix) {
+    char *clean = stringifyRegex(simplified ? builder.re : post);
+    printf(simplified ? "\nSimplified Regex: %s\n" : "\nPostfix buffer: %s\n", clean);
+    free(clean);
+    _simpleReBuilder(&builder);
+    return 0;
+  }
+  // The original device has exactly 100 state slots per group.
+  if (!valid_state_count(post)) {
+    fprintf(stderr, "Regex exceeds the source 100-state capacity.\n");
+    _simpleReBuilder(&builder);
+    return 1;
+  }
+  if (visualize) {
+    State states[100], terminal = {};
+    terminal.c = Match;
+    terminal.id = 100;
+    int count;
+    State *start = build_nfa(builder.re, states, &count, &terminal);
+    // Original host visualization numbers allocated states from 1 and Match
+    // from 0 (the device matching graph uses zero-based state IDs instead).
+    for (int i=0; i<count; ++i) states[i].id = i+1;
+    terminal.id = 0;
+    visualize_nfa(start);
+    _simpleReBuilder(&builder);
+    return 0;
+  }
+  if (!fileName) {
+    fprintf(stderr, "Enter a file\n");
+    _simpleReBuilder(&builder);
     return 1;
   }
 
-  if (simplified == 1) {
-    char * clean_simplified = stringifyRegex(builder.re);
-    printf("\nSimplified Regex: %s\n", clean_simplified);
-    free(clean_simplified);
-    exit(0);
-  }
-
-  /* destruct the simpleRe */
+  double startTime = currentSeconds();
+  char **lines;
+  int ignored;
+  readFile(fileName, &lines, &ignored);
+  double endReadFile = currentSeconds();
+  // The source driver simplifies once for CLI validation and AGAIN after
+  // reading the corpus, inside Device setup time. Do not cache the first
+  // expansion or move this setup work outside its original timed region.
   _simpleReBuilder(&builder);
-
-  if (postfix == 1) {
-    char * clean_post = stringifyRegex(post);
-    printf("\nPostfix buffer: %s\n", clean_post);
-    free(clean_post);
-    exit(0);
+  raw = strdup(argv[optind]);
+  simplifyRe(&raw, &builder);
+  free(raw);
+  size_t len = strlen(*lines);
+  if (len > 0x7fffffffU) {
+    fprintf(stderr, "File exceeds source int/u32 indexing capacity.\n");
+    return 1;
   }
+  u32 *table = (u32*)malloc((len+1)*sizeof(u32));
+  if (!table) { fprintf(stderr, "Allocation failed\n"); return 1; }
+  int num_lines = split_lines(*lines, len, table);
+  unsigned char *result = (unsigned char*)malloc(num_lines ? num_lines : 1);
+  if (!table || !result) { fprintf(stderr, "Allocation failed\n"); return 1; }
+  double endSetup = currentSeconds();
+  serial_match(*lines, table, num_lines, builder.re, result, NULL, NULL);
+  double endKernel = currentSeconds();
 
-  if (visualize == 1) { 
-    start = post2nfa(post);
-    visualize_nfa(start);
-    exit(0);
-  }
-
-  return regexIndex;
-
-}
-
-
-int main(int argc, char **argv)
-{
-  int timerOn;
-  char *fileName = NULL, *regexFile = NULL, **lines = NULL;
-  int num_lines;
-
-  SimpleReBuilder builder;
-  double startTime, endReadFile, 
-         endSetup, endKernel, endTime;
-
-  int regexIndex = checkCmdLine(argc, argv, &fileName, &regexFile, &timerOn);
-
-  // parallel matching
-  if (fileName == NULL) {
-    printf("Enter a file \n");
-    exit(EXIT_SUCCESS);
-  }
-
-  //===============================================================================
-  // match just a single regex  on a device
-  //===============================================================================
-  startTime = CycleTimer::currentSeconds();  
-  readFile(fileName, &lines, &num_lines);    
-  endReadFile = CycleTimer::currentSeconds();
-
-  char * regexBuffer = (char*)malloc(strlen(argv[regexIndex])+1);
-  strcpy(regexBuffer, argv[regexIndex]);
-  simplifyRe(&regexBuffer, &builder);
-  free(regexBuffer);
-
-  int postsize = (strlen(builder.re) + 1) * sizeof (char);
-
-  char * device_regex = builder.re;
-
-
-  u32 * table = (u32 *) malloc(sizeof(u32) * strlen(*lines));
-  table[0] = 0;
-  num_lines = 0;
-
-  int len = strlen(lines[0]);
-  for (int i = 0; i < len; i++) {
-    if ((lines[0])[i] == '\n') {
-      table[++num_lines] = i+1;
-      lines[0][i] = 0;    
-    }
-  }
-
-  if((lines[0])[len-1] == '\n')/*if at the end file not '\n', then we not forgot last offset */
-    --num_lines;
-
-
-  u32 *device_line_table = table;
-  char *device_line = *lines;
-
-  u32 host_regex_table[1]; /*offsets to regexes on host*/
-  host_regex_table[0]=0;   /*in case of one regex offset must be 0*/
-
-  u32 *device_regex_table = host_regex_table;
-
-  unsigned char *device_result = (unsigned char *) malloc (num_lines * sizeof(unsigned char));
-
-  State pmatchstate = { Match };  /* matching state */
-  State * device_match_state = &pmatchstate;
-
-  endSetup = CycleTimer::currentSeconds();
-
-  {
-    {
-      char buf[BUFFER_SIZE];
-      int pnstate;
-      State s[100];
-      State* st;
-      {
-        if (omp_get_thread_num() == 0) {
-          pre2post(device_regex + device_regex_table[0], buf);
-          pnstate = 0;
-          st = ppost2nfa(buf, s, &pnstate, device_match_state);
-        }
-
-
-        List d1;
-        List d2;  
-
-        int i;
-        for (i = omp_get_team_num() * omp_get_num_threads() + omp_get_thread_num();
-             i < num_lines;
-             i += omp_get_num_threads() * omp_get_num_teams()) { 
-
-          char * lineSegment = device_line + device_line_table[i];
-          if (panypmatch(st, lineSegment, &d1, &d2)) 
-            device_result[i] = 1;
-          else
-            device_result[i] = 0;
-        }
-      }
-    }
-
-    endKernel = CycleTimer::currentSeconds();
-  }
-
-  // print the "grep" results for verification
-  if (!timerOn) {  
-    for (int i = 0; i < num_lines; i++) {
-      if(device_result[i] == 1) 
-        PRINT(timerOn, "%s\n", lines[0] + table[i]);
-    }
-  }
-
-  free(table);
-  free(device_result);
-  free(*lines);
-  free(lines);
-
-  endTime = CycleTimer::currentSeconds();
-
+  if (!timerOn)
+    for (int i=0; i<num_lines; ++i)
+      if (result[i]) printf("%s\n", *lines+table[i]);
+  free(table); free(result); free(*lines); free(lines);
+  _simpleReBuilder(&builder);
+  double endTime = currentSeconds();
   if (timerOn) {
-    printf("\nReadFile time %.4f \n", (endReadFile - startTime));
-    printf("\nDevice setup time %.4f \n", (endSetup - endReadFile));
-    printf("\nKernel execution Time %.4f \n", (endKernel - endSetup));
-    printf("\nTotal time %.4f \n\n", (endTime - startTime));
+    printf("\nReadFile time %.4f \n", endReadFile-startTime);
+    printf("\nDevice setup time %.4f \n", endSetup-endReadFile);
+    printf("\nKernel execution Time %.4f \n", endKernel-endSetup);
+    printf("\nTotal time %.4f \n\n", endTime-startTime);
   }
-
-  return EXIT_SUCCESS;
+  return 0;
 }
 
 

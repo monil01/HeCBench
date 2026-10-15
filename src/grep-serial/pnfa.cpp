@@ -128,22 +128,28 @@ ispmatch(List *l)
   inline void
 paddstate(List *l, State *s, List *addStateList)
 {  
-  addStateList->n = 0;
-  PUSH(addStateList, s);
-  /* follow unlabeled arrows */
-  while(!IS_EMPTY(addStateList)) {  
-
-    s = POP(addStateList);
-
-    // lastlist check is present to ensure that if
-    // multiple states point to this state, then only
-    //one instance of the state is added to the list
-    if(s == NULL);
-    else if (s->c == Split) {
-      PUSH(addStateList, s->out);
-      PUSH(addStateList, s->out1);  
-    }
-    else {
+  // Preserve source LIFO closure order and duplicate consuming states.
+  // Only an epsilon edge back to a split on the CURRENT path is suppressed:
+  // without this guard the source loops forever for (a?)* / (a*)*.
+  (void)addStateList;
+  State *pending[301];
+  unsigned char leaving[301], active[100] = {};
+  int top = 0;
+  pending[top] = s; leaving[top++] = 0;
+  while (top) {
+    --top;
+    s = pending[top];
+    if (!s) continue;
+    if (leaving[top]) { active[s->id] = 0; continue; }
+    if (s->c == Split) {
+      if (active[s->id]) continue;
+      active[s->id] = 1;
+      if (top+3 > 301) { fprintf(stderr, "Closure stack capacity exceeded\n"); exit(1); }
+      pending[top] = s; leaving[top++] = 1;
+      pending[top] = s->out; leaving[top++] = 0;
+      pending[top] = s->out1; leaving[top++] = 0;
+    } else {
+      if (l->n >= 100) { fprintf(stderr, "Source active-list capacity exceeded\n"); exit(1); }
       l->s[l->n++] = s;
     }
   }
