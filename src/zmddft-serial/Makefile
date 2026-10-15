@@ -11,7 +11,7 @@ program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize -ffp-contract=off
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -32,7 +32,7 @@ $(program): $(obj)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj)
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 100
