@@ -1,3 +1,5 @@
+// Modified serial host driver: guarded CLI/allocations and optional evidence;
+// original FP32 adam/reference arithmetic and 10000/200/100 contract retained.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -5,6 +7,17 @@
 #include <chrono>
 #include <random>
 #include "reference.h"
+#include "state_io.h"
+#include <errno.h>
+#include <limits.h>
+
+static int positive_int(const char *text) {
+  if(!*text)return 0;
+  for(const char *p=text;*p;++p)if(*p<'0'||*p>'9')return 0;
+  errno=0;char *end;long value=strtol(text,&end,10);
+  // The source int t<=time_step loop would overflow for INT_MAX.
+  return errno||*end||value<1||value>=INT_MAX?0:(int)value;
+}
 
 template <typename T, typename G>
 inline void adam (
@@ -47,9 +60,10 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  const int vector_size = atoi(argv[1]);
-  const int time_step = atoi(argv[2]);
-  const int repeat = atoi(argv[3]);
+  const int vector_size = positive_int(argv[1]);
+  const int time_step = positive_int(argv[2]);
+  const int repeat = positive_int(argv[3]);
+  if(!vector_size||!time_step||!repeat)return 1;
 
   size_t size_bytes = vector_size * sizeof(float);
 
@@ -58,6 +72,10 @@ int main(int argc, char* argv[])
   float *g = (float*) malloc (size_bytes);
   float *p = (float*) malloc (size_bytes);
   float *r = (float*) malloc (size_bytes);
+  if(!m||!v||!g||!p||!r) {
+    fprintf(stderr,"Allocation failed\n");
+    free(m);free(v);free(g);free(p);free(r);return 1;
+  }
 
   std::mt19937 gen(19937);
   std::uniform_real_distribution<float> dist(0, 1);
@@ -77,12 +95,17 @@ int main(int argc, char* argv[])
   const float grad_scale = 256.f;
 
   adamMode_t mode = ADAM_MODE_0;
+  bool evidence_ok=adam_save(0,vector_size,time_step,repeat,m,v,g,p,r);
 
   {
     // Serial port: the -omp version keeps m,v device-only (map(to:...)) so the
     // host copy stays pristine for reference(). We snapshot and restore here.
     float *m_save = (float*) malloc (size_bytes);
     float *v_save = (float*) malloc (size_bytes);
+    if(!m_save||!v_save) {
+      fprintf(stderr,"Allocation failed\n");
+      free(m_save);free(v_save);free(m);free(v);free(g);free(p);free(r);return 1;
+    }
     memcpy(m_save, m, size_bytes);
     memcpy(v_save, v, size_bytes);
 
@@ -105,6 +128,7 @@ int main(int argc, char* argv[])
     auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     printf("Average kernel execution time %f (ms)\n", time * 1e-6f / repeat);
 
+    evidence_ok=adam_save(1,vector_size,time_step,repeat,m,v,g,p,r)&&evidence_ok;
     memcpy(m, m_save, size_bytes);
     memcpy(v, v_save, size_bytes);
     free(m_save);
@@ -124,10 +148,13 @@ int main(int argc, char* argv[])
     mode,
     decay);
 
+  evidence_ok=adam_save(2,vector_size,time_step,repeat,m,v,g,p,r)&&evidence_ok;
+
   bool ok = true; 
   double cr = 0, cp = 0;
   for (int i = 0; i < vector_size; i++) {
-    if (fabsf(r[i] - p[i]) > 1e-3f) {
+    if (!isfinite(r[i]) || !isfinite(p[i]) || !isfinite(m[i]) || !isfinite(v[i]) ||
+        !isfinite(g[i]) || fabsf(r[i] - p[i]) > 1e-3f) {
       ok = false;
       break;
     }
@@ -142,5 +169,5 @@ int main(int argc, char* argv[])
   free(v);
   free(g);
   free(r);
-  return 0;
+  return ok&&evidence_ok?0:1;
 }

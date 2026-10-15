@@ -1,8 +1,13 @@
-# adam-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME adam
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES ml
-)
+# Modified: standalone serial host target; no parent offload helper required.
+cmake_minimum_required(VERSION 3.10)
+project(adam_serial LANGUAGES CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_include_directories(main PRIVATE ../adam-cuda)
+target_compile_options(main PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+add_executable(accuracy check/accuracy.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+target_include_directories(accuracy PRIVATE ../adam-cuda)
+target_compile_options(accuracy PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+enable_testing()
+add_test(NAME adam_math COMMAND accuracy --fixtures)
