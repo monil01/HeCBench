@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(attentionMergeState_serial LANGUAGES C CXX)
+add_compile_options(-Wall -Wextra -ffp-contract=off)
+add_executable(main main.cpp kernel.cpp source_cpu.cpp capture.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(check check.cpp kernel.cpp source_cpu.cpp)
+target_compile_features(check PRIVATE cxx_std_17)
