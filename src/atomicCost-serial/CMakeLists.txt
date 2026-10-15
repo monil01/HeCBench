@@ -1,1 +1,6 @@
-add_executable(atomicCost-serial main.cpp)
+cmake_minimum_required(VERSION 3.16)
+project(atomicCost_serial LANGUAGES CXX)
+add_executable(atomicCost-serial main.cpp kernels.cpp)
+target_compile_features(atomicCost-serial PRIVATE cxx_std_17)
+target_compile_options(atomicCost-serial PRIVATE -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize -fno-lto)
+target_link_options(atomicCost-serial PRIVATE -fno-lto)
