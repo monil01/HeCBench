@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <chrono>
+#include <errno.h>
+#include <limits.h>
 
 #define NUM_DIFF_SETTINGS 37
 
@@ -15,6 +17,25 @@
 #include "blackScholesAnalyticEngineKernels.cpp"
 
 #include "blackScholesAnalyticEngineKernelsCpu.cpp"
+
+// Optional full-state evidence, never inside either timed pricing region.
+// Exclusive creation prevents accidentally overwriting an earlier capture.
+static void captureArray(const char* name, const void* data, size_t size, size_t count)
+{
+  const char* directory = getenv("BLACK_SCHOLES_CAPTURE_DIR");
+  if (!directory) return;
+  char path[4096];
+  int length = snprintf(path, sizeof(path), "%s/%s", directory, name);
+  if (length < 0 || static_cast<size_t>(length) >= sizeof(path)) {
+    fprintf(stderr, "Capture path too long\n");
+    exit(2);
+  }
+  FILE* file = fopen(path, "wbx");
+  if (!file) { perror(path); exit(2); }
+  bool written = fwrite(data, size, count, file) == count;
+  int closed = fclose(file);
+  if (!written || closed != 0) { fprintf(stderr, "Capture write failed: %s\n", path); exit(2); }
+}
 
 //function to run the black scholes analytic engine on the gpu
 void runBlackScholesAnalyticEngine(const int repeat)
@@ -225,6 +246,8 @@ void runBlackScholesAnalyticEngine(const int repeat)
 
     double mtimeCpu, mtimeGpu, ktimeGpu;
 
+    captureArray("inputs.bin", values, sizeof(*values), numVals);
+
     auto start = std::chrono::steady_clock::now();
 
     {
@@ -304,6 +327,8 @@ void runBlackScholesAnalyticEngine(const int repeat)
     printf("Summation of output prices on GPU: %f\n", totResult);
     printf("Output price at index %d on GPU: %f\n\n", numVals/2, outputVals[numVals/2]);
 
+    captureArray("kernel.bin", outputVals, sizeof(*outputVals), numVals);
+
     //run on CPU
     start = std::chrono::steady_clock::now();
     for (int numOption=0; numOption < numVals; numOption++)
@@ -327,6 +352,8 @@ void runBlackScholesAnalyticEngine(const int repeat)
 
     printf("Speedup on GPU: %f\n", mtimeCpu / mtimeGpu);
 
+    captureArray("cpu.bin", outputVals, sizeof(*outputVals), numVals);
+
     delete [] values;
     free(outputVals);
   }
@@ -339,7 +366,17 @@ int main( int argc, char** argv)
     return 1;
   }
 
-  const int repeat = atoi(argv[1]);
+  for (const char* p = argv[1]; *p; ++p) {
+    if (*p < '0' || *p > '9') { fprintf(stderr, "repeat must be a positive integer\n"); return 1; }
+  }
+  errno = 0;
+  char* end = nullptr;
+  long parsed = strtol(argv[1], &end, 10);
+  if (errno || end == argv[1] || *end || parsed <= 0 || parsed > INT_MAX) {
+    fprintf(stderr, "repeat must be a positive integer\n");
+    return 1;
+  }
+  const int repeat = static_cast<int>(parsed);
   runBlackScholesAnalyticEngine(repeat);
   return 0;
 }

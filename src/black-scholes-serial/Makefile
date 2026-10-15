@@ -12,6 +12,9 @@ program = main
 # (single-TU build), so we compile only that file.
 source  = blackScholesAnalyticEngine.cpp
 obj     = blackScholesAnalyticEngine.o
+helpers = blackScholesAnalyticEngineKernels.cpp blackScholesAnalyticEngineKernelsCpu.cpp \
+          blackScholesAnalyticEngineKernels.h blackScholesAnalyticEngineKernelsCpu.h \
+          blackScholesAnalyticEngineStructs.h errorFunctConsts.h
 
 CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall 
 
@@ -27,11 +30,19 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp $(helpers)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+accuracy: accuracy.cpp $(helpers)
+	$(CC) $(CFLAGS) $< -o $@ $(LDFLAGS)
+
+check: accuracy
+	./accuracy --fixtures
+
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj) accuracy
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 100
+
+.PHONY: clean run check

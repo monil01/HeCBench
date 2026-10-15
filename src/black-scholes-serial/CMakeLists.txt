@@ -1,8 +1,8 @@
-# black-scholes-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME black-scholes
-    MODEL omp
-    SOURCES blackScholesAnalyticEngine.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(black_scholes_serial LANGUAGES CXX)
+endif()
+add_executable(black-scholes-serial blackScholesAnalyticEngine.cpp)
+target_compile_features(black-scholes-serial PRIVATE cxx_std_17)
+add_executable(black-scholes-accuracy accuracy.cpp)
+target_compile_features(black-scholes-accuracy PRIVATE cxx_std_17)
