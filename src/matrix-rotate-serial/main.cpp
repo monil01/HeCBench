@@ -1,40 +1,29 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <climits>
+#include <stdexcept>
+#include "rotate.hpp"
 
-static void rotate_matrix(float* matrix, const int n) {
-  for (int layer = 0; layer < n / 2; ++layer) {
-    const int first = layer;
-    const int last = n - 1 - layer;
-    for (int i = first; i < last; ++i) {
-      const int offset = i - first;
-
-      const float top = matrix[first * n + i];
-      matrix[first * n + i] = matrix[(last - offset) * n + first];
-      matrix[(last - offset) * n + first] =
-          matrix[last * n + (last - offset)];
-      matrix[last * n + (last - offset)] = matrix[i * n + last];
-      matrix[i * n + last] = top;
-    }
-  }
-}
-
-int main(int argc, char** argv) {
+static int positive(const char* s){errno=0;char* end=nullptr;long n=strtol(s,&end,10);if(errno||end==s||*end||n<=0||n>INT_MAX)throw std::runtime_error("arguments must be positive source-range integers");return int(n);}
+struct Buffers{float* a;float* b;~Buffers(){free(a);free(b);}};
+static int run(int argc, char** argv) {
   if (argc != 3) {
     printf("Usage: %s <matrix size> <repeat>\n", argv[0]);
     return 1;
   }
 
-  const int n = atoi(argv[1]);
-  const int repeat = atoi(argv[2]);
+  const int n = positive(argv[1]);
+  const int repeat = positive(argv[2]);
+  if(n>46340)throw std::runtime_error("source signed matrix index overflow");
   const size_t total = (size_t)n * (size_t)n;
 
   float* serial_res = (float*)malloc(total * sizeof(float));
   float* timed_res = (float*)malloc(total * sizeof(float));
+  Buffers memory{serial_res,timed_res};
   if (!serial_res || !timed_res) {
     printf("Allocation failed\n");
-    free(serial_res);
-    free(timed_res);
     return 1;
   }
 
@@ -44,18 +33,23 @@ int main(int argc, char** argv) {
     }
   }
 
+  observe_begin(serial_res,timed_res,n,repeat);
+  source_calls=0;work=Work{};
   for (int i = 0; i < repeat; i++) {
-    rotate_matrix(serial_res, n);
+    source_rotate(serial_res, n);
+    observe_call(serial_res,0,i);
   }
 
+  observer_ns=0;
   const auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < repeat; i++) {
-    rotate_matrix(timed_res, n);
+    rotate_kernel(timed_res, n);
+    observe_call(timed_res,1,i);
   }
   const auto end = std::chrono::steady_clock::now();
   const auto time =
       std::chrono::duration_cast<std::chrono::nanoseconds>(end - start)
-          .count();
+          .count()-observer_ns;
   printf("Average kernel execution time: %f (s)\n",
          (time * 1e-9f) / repeat);
 
@@ -70,8 +64,8 @@ int main(int argc, char** argv) {
   }
 
   printf("%s\n", ok ? "PASS" : "FAIL");
+  observe_end(!ok);
 
-  free(serial_res);
-  free(timed_res);
-  return 0;
+  return ok?0:1;
 }
+int main(int argc,char** argv){try{return run(argc,argv);}catch(const std::exception& e){fprintf(stderr,"Matrix rotate error: %s\n",e.what());return 2;}}
