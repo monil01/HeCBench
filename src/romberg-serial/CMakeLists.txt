@@ -1,6 +1,12 @@
-add_hecbench_benchmark(
-    NAME romberg
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(romberg_serial LANGUAGES CXX)
+endif()
+add_executable(romberg-serial main.cpp kernel.cpp)
+target_compile_features(romberg-serial PRIVATE cxx_std_17)
+target_include_directories(romberg-serial PRIVATE ../romberg-cuda)
+add_executable(romberg-accuracy accuracy.cpp kernel.cpp)
+target_compile_features(romberg-accuracy PRIVATE cxx_std_17)
+target_include_directories(romberg-accuracy PRIVATE ../romberg-cuda)
+include(CTest)
+add_test(NAME romberg-fixtures COMMAND romberg-accuracy --fixtures)

@@ -4,7 +4,7 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source = main.cpp
+source = main.cpp kernel.cpp
 obj = $(source:.cpp=.o)
 
 CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../romberg-cuda
@@ -31,4 +31,10 @@ clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 64 64 10
+	$(LAUNCHER) ./$(program) 128 64 1000
+
+accuracy: accuracy.cpp kernel.cpp kernel.h ../romberg-cuda/reference.h
+	$(CC) $(CFLAGS) accuracy.cpp kernel.cpp -o $@ $(LDFLAGS)
+
+check: accuracy
+	./accuracy --fixtures
