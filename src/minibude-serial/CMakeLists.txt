@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.10)
+project(minibude_serial LANGUAGES C CXX)
+add_executable(main main.cpp kernel.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(minibude-accuracy accuracy.cpp kernel.cpp source_cpu.cpp)
+target_compile_features(minibude-accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME minibude-source-independent-fixtures COMMAND minibude-accuracy)
