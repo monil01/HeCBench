@@ -10,6 +10,12 @@
 #include <stdlib.h>
 #include <math.h>
 #include <chrono>
+#include <cmath>
+#include <cerrno>
+#include <climits>
+#include <cstring>
+#include "kernel.h"
+#include "state_io.h"
 
 void reference(
     const   int *__restrict d_tisspoints,
@@ -20,54 +26,26 @@ void reference(
     const float *__restrict d_qt,
     int nnt, int nntDev, int step, int isp);
 
-void tissue(
-    const   int *__restrict d_tisspoints,
-    const float *__restrict d_gtt,
-    const float *__restrict d_gbartt,
-          float *__restrict d_ct,
-    const float *__restrict d_ctprev,
-    const float *__restrict d_qt,
-    int nnt, int nntDev, int step, int isp)
-{
-  for (int i = 0; i < step * nnt; i++) {
-    int jtp,ixyz,ix,iy,iz,jx,jy,jz,istep;
-    int nnt2 = 2*nnt;
-    float p = 0.f;
-
-    const int itp = i/step;
-    const int itp1 = i%step;
-    if(itp < nnt) {
-      ix = d_tisspoints[itp];
-      iy = d_tisspoints[itp+nnt];
-      iz = d_tisspoints[itp+nnt2];
-      for(jtp = itp1; jtp < nnt; jtp += step) {
-        jx = d_tisspoints[jtp];
-        jy = d_tisspoints[jtp+nnt];
-        jz = d_tisspoints[jtp+nnt2];
-        ixyz = abs(jx-ix) + abs(jy-iy) + abs(jz-iz) + (isp-1)*nntDev;
-        p += d_gtt[ixyz]*d_ctprev[jtp] + d_gbartt[ixyz]*d_qt[jtp];
-      }
-      if(itp1 == 0) d_ct[itp] = p;
-    }
-    // d_ct is incremented in sequence from the needed threads
-    for(istep=1; istep<step; istep++)
-      if(itp1 == istep && itp < nnt) d_ct[itp] += p;
-  }
+static int positive(const char*s){
+  if(!*s)return 0;
+  for(const char*p=s;*p;++p)if(*p<'0'||*p>'9')return 0;
+  errno=0;char*end;long value=strtol(s,&end,10);
+  return errno||*end||value<=0||value>INT_MAX?0:static_cast<int>(value);
 }
-
 int main(int argc, char** argv) {
   if (argc != 3) {
     printf("Usage: %s <dimension of a 3D grid> <repeat>\n", argv[0]);
     return 1;
   }
 
-  const int dim = atoi(argv[1]);
+  const int dim = positive(argv[1]);
   if (dim > 32) {
     printf("Maximum dimension is 32\n");
     return 1;
   }
-  const int repeat = atoi(argv[2]);
+  const int repeat = positive(argv[2]);
 
+  if(!dim||!repeat){fprintf(stderr,"Positive dimension1..32 and repeat required\n");return 1;}
   const int nnt = dim * dim * dim;
   const int nntDev = 32*32*32;  // maximum number of tissue points
   const int nsp = 2;
@@ -79,6 +57,13 @@ int main(int argc, char** argv) {
   float* h_ctprev = (float*) malloc (nntDev*sizeof(float));
   float* h_qt = (float*) malloc (nntDev*sizeof(float));
   float* h_ct_gold = (float*) malloc (nntDev*sizeof(float));
+  if(!h_tisspoints||!h_gtt||!h_gbartt||!h_ct||!h_ctprev||!h_qt||!h_ct_gold){
+    free(h_tisspoints);free(h_gtt);free(h_gbartt);free(h_ct);free(h_ctprev);free(h_qt);free(h_ct_gold);
+    fprintf(stderr,"Tissue allocation failed\n");return 1;
+  }
+  float warm[32*32*32];
+  bool success=true;
+
 
   // bound the distance between any two 3D points
   for (int i = 0; i < 3 * nntDev; i++) {
@@ -109,7 +94,7 @@ int main(int argc, char** argv) {
 
     bool ok = true;
     for (int i = 0; i < nntDev; i++) {
-      if (fabsf(h_ct[i] - h_ct_gold[i]) > 1e-1) {
+      if (!std::isfinite(h_ct[i]) || !std::isfinite(h_ct_gold[i]) || fabsf(h_ct[i] - h_ct_gold[i]) > 1e-1) {
         printf("@%d: %f %f\n", i, h_ct[i], h_ct_gold[i]);
         ok = false;
         break;
@@ -117,6 +102,8 @@ int main(int argc, char** argv) {
     }
 
     printf("%s\n", ok ? "PASS" : "FAIL");
+    success=ok;
+    memcpy(warm,h_ct,nntDev*sizeof(float));
 
     // timing kernel execution
     auto start = std::chrono::steady_clock::now();
@@ -130,6 +117,9 @@ int main(int argc, char** argv) {
     printf("Average kernel execution time: %f (s)\n", (time * 1e-9f) / repeat);
   }
 
+  for(int i=0;i<nntDev;++i)
+    if(!std::isfinite(h_ct[i])||!std::isfinite(h_ct_gold[i])||fabsf(h_ct[i]-h_ct_gold[i])>1e-1)success=false;
+  const bool captured=tissue_state(h_tisspoints,h_gtt,h_gbartt,h_ct,h_ctprev,h_qt,h_ct_gold,warm,dim,repeat);
   free(h_tisspoints);
   free(h_gtt);
   free(h_gbartt);
@@ -138,5 +128,5 @@ int main(int argc, char** argv) {
   free(h_ctprev);
   free(h_qt);
 
-  return 0;
+  return success&&captured?0:1;
 }

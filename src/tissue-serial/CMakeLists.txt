@@ -1,6 +1,10 @@
-add_hecbench_benchmark(
-    NAME tissue
-    MODEL serial
-    SOURCES main.cpp reference.cpp
-    CATEGORIES science
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(tissue_serial LANGUAGES CXX)
+endif()
+add_executable(tissue-serial main.cpp kernel.cpp reference.cpp state_io.cpp)
+target_compile_features(tissue-serial PRIVATE cxx_std_17)
+add_executable(tissue-accuracy accuracy.cpp kernel.cpp reference.cpp state_io.cpp)
+target_compile_features(tissue-accuracy PRIVATE cxx_std_17)
+include(CTest)
+add_test(NAME tissue-fixtures COMMAND tissue-accuracy --fixtures)
