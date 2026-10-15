@@ -8,17 +8,30 @@
 #include "config.h"
 #include "reference.h"
 #include "kernels.h"
+#include "evidence.h"
+#include <climits>
 
 int main(int argc, char* argv[])
 {
     Config cfg = parse_args(argc, argv);
+    cfg.op[31] = '\0';
+    if (cfg.num_tokens<=0 || cfg.hidden_size<=0 || cfg.lora_rank<=0 || cfg.num_loras<=0 ||
+        cfg.repeat<=0 || !std::isfinite(cfg.scaling) ||
+        (long long)cfg.num_tokens*cfg.hidden_size>INT_MAX ||
+        (long long)cfg.num_tokens*cfg.lora_rank>INT_MAX ||
+        (long long)cfg.num_loras*cfg.hidden_size*cfg.lora_rank>INT_MAX) {
+        fprintf(stderr,"positive sizes/repeat, finite scaling and signed-int source index domain required\n");
+        return 1;
+    }
+    Evidence evidence;
+    bool native_ok = true;
 
     const int T  = cfg.num_tokens;
     const int H  = cfg.hidden_size;
     const int R  = cfg.lora_rank;
     const int NL = cfg.num_loras;
 
-    printf("\n=== BGMV Benchmark (OpenMP Target Offloading) ===\n");
+    printf("\n=== BGMV Benchmark (Serial) ===\n");
     printf("  op          : %s\n", cfg.op);
     printf("  num_tokens  : %d\n", T);
     printf("  hidden_size : %d\n", H);
@@ -80,6 +93,8 @@ int main(int argc, char* argv[])
         // Output on host for reference
         ref_bgmv_shrink_cpu(h_out_ref, h_inp_f32, h_wt_f32,
                             h_lora_indices, T, H, R, cfg.scaling);
+        evidence.begin(cfg,h_lora_indices,h_inp_f32_vector,h_wt_f32_vector,
+                       h_inp_f16,h_wt_f16,h_out_ref_vector,rng);
 
 
         // Warmup and correctness check
@@ -96,6 +111,9 @@ int main(int argc, char* argv[])
                 max_err = fmaxf(max_err, fabsf(h_out[i] - h_out_ref[i]));
             printf("block_size %4d | correctness check max_err = %e  => %s\n",
                    block_size, max_err, max_err < 0.1f ? "PASS" : "FAIL");
+            native_ok = native_ok && max_err < 0.1f;
+            evidence.observe_float(h_out,output_size,block_size,0,true);
+            fflush(stdout);
         }
 
         // Timed loop
@@ -103,16 +121,18 @@ int main(int argc, char* argv[])
             for (size_t i = 0; i < output_size; i++)
                 h_out[i] = 0.f;
             
-            auto start = std::chrono::steady_clock::now();
+            long long time = 0;
 
             for (int i = 0; i < cfg.repeat; i++) {
+                auto start = std::chrono::steady_clock::now();
                 
                 launch_bgmv_shrink(h_out, h_inp_f16, h_wt_f16,
                                    h_lora_indices, T, H, R, cfg.scaling, cfg.vectorize, block_size);
+                auto end = std::chrono::steady_clock::now();
+                time += std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+                evidence.observe_float(h_out,output_size,block_size,i,false);
             }
 
-            auto end = std::chrono::steady_clock::now();
-            auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
 
             // Bandwidth estimate
             size_t bytes_read = input_size * sizeof(half)     // input
@@ -124,6 +144,7 @@ int main(int argc, char* argv[])
 
             printf("bgmv_shrink  | block_size %4d | avg latency: %.3f us  (over %d iters) | bandwidth (approx): %.1f GB/s\n",
                    block_size, time * 1e-3f / cfg.repeat, cfg.repeat, bw_gb_s);
+            fflush(stdout);
         }
     }
     // BGMV-Expand:  input[T,R] x weight[NL,H,R] -> output[T,H]
@@ -147,6 +168,8 @@ int main(int argc, char* argv[])
 
         ref_bgmv_expand_cpu(h_out_ref, h_inp_f32, h_wt_f32,
                             h_lora_indices, T, H, R, cfg.add_to_output);
+        evidence.begin(cfg,h_lora_indices,h_inp_f32_vector,h_wt_f32_vector,
+                       nullptr,h_wt_f16,h_out_ref_vector,rng);
 
 
         // Warmup and correctness check
@@ -163,6 +186,9 @@ int main(int argc, char* argv[])
                 max_err = fmaxf(max_err, fabsf((float)h_out[i] - h_out_ref[i]));
             printf("block_size %4d | correctness check max_err = %e  => %s\n",
                    block_size, max_err, max_err < 0.1f ? "PASS" : "FAIL");
+            native_ok = native_ok && max_err < 0.1f;
+            evidence.observe_half(h_out,output_size,block_size,0,true,cfg.add_to_output);
+            fflush(stdout);
         }
 
         // Timed loop
@@ -170,16 +196,18 @@ int main(int argc, char* argv[])
             for (size_t i = 0; i < output_size; i++)
                 h_out[i] = half(0.f);
             
-            auto start = std::chrono::steady_clock::now();
+            long long time = 0;
 
             for (int i = 0; i < cfg.repeat; i++) {
+                auto start = std::chrono::steady_clock::now();
                 
                 launch_bgmv_expand(h_out, h_inp_f32, h_wt_f16,
                                    h_lora_indices, T, H, R, cfg.add_to_output, block_size);
+                auto end = std::chrono::steady_clock::now();
+                time += std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+                evidence.observe_half(h_out,output_size,block_size,i,false,cfg.add_to_output);
             }
 
-            auto end = std::chrono::steady_clock::now();
-            auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
 
             size_t bytes_read = input_size * sizeof(float)  +   // input
                                weight_size * sizeof(half) +  // weights (worst case all loaded)
@@ -189,6 +217,7 @@ int main(int argc, char* argv[])
             double bw_gb_s = total_bytes / time;
             printf("bgmv_expand | block_size %4d | add_to_output=%s  avg latency: %.3f us | bandwidth (approx): %.1f GB/s\n",
                    block_size, cfg.add_to_output ? "true" : "false", time * 1e-3f / cfg.repeat, bw_gb_s);
+            fflush(stdout);
         }
     }
     else {
@@ -197,6 +226,6 @@ int main(int argc, char* argv[])
         return 1;
     }
     printf("------------------------------------------------------------------\n");
-
-    return 0;
+    evidence.finish(native_ok);
+    return native_ok ? 0 : 1;
 }

@@ -1,5 +1,7 @@
 
-using half = _Float16;
+// Modified 2026-10-15: literal OMP work with canonical scalar worker/reduction
+// phases. Original OMP leaves partition and FP32 reduction order unspecified.
+#include "half.h"
 
 // ============================================================
 // BGMV-Shrink kernel
@@ -35,11 +37,21 @@ void bgmv_shrink_kernel(
             const half* wt = weights + lora_id * lora_rank * hidden_size
                                         + rank_idx * hidden_size;
             
-            float acc = 0.0f;
-
-            for (int k = 0; k < hidden_size; k++) {
-                acc += float(inp[k]) * float(wt[k]);
+            float partial[1024];
+            for (int lane = 0; lane < block_size; ++lane) {
+                float acc = 0.0f;
+                const int base = hidden_size / block_size, extra = hidden_size % block_size;
+                const int first = lane * base + (lane < extra ? lane : extra);
+                const int last = first + base + (lane < extra);
+                for (int k = first; k < last; ++k)
+                    acc += float(inp[k]) * float(wt[k]);
+                partial[lane] = acc;
             }
+            // All worker partials published before the canonical adjacent tree.
+            for (int step = 1; step < block_size; step *= 2)
+                for (int lane = 0; lane < block_size; lane += 2 * step)
+                    partial[lane] += partial[lane + step];
+            float acc = partial[0];
             
             output[token_idx * lora_rank + rank_idx] += scaling * acc;
         }
@@ -80,11 +92,21 @@ void bgmv_expand_kernel(
                                          + hidden_idx * lora_rank;
             
             // Each thread processes a chunk of the dot product
-            float acc = 0.0f;
-            
-            for (int r = 0; r < lora_rank; r++) {
-                acc += inp[r] * float(wt[r]);
+            float partial[1024];
+            for (int lane = 0; lane < block_size; ++lane) {
+                float acc = 0.0f;
+                const int base = lora_rank / block_size, extra = lora_rank % block_size;
+                const int first = lane * base + (lane < extra ? lane : extra);
+                const int last = first + base + (lane < extra);
+                for (int r = first; r < last; ++r)
+                    acc += inp[r] * float(wt[r]);
+                partial[lane] = acc;
             }
+            // Includes every requested empty worker and every FP32 combine.
+            for (int step = 1; step < block_size; step *= 2)
+                for (int lane = 0; lane < block_size; lane += 2 * step)
+                    partial[lane] += partial[lane + step];
+            float acc = partial[0];
             
             int out_idx = token_idx * hidden_size + hidden_idx;
             float prev = add_to_output ? float(output[out_idx]) : 0.f;
@@ -95,6 +117,9 @@ void bgmv_expand_kernel(
 }
 
 // Host-side launchers
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noipa))
+#endif
 void launch_bgmv_shrink(float* output,
                         const half* input,
                         const half* weights,
@@ -107,6 +132,9 @@ void launch_bgmv_shrink(float* output,
     num_tokens, hidden_size, lora_rank, scaling, block_size);
 }
 
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noinline,noipa))
+#endif
 void launch_bgmv_expand(half* output,
                         const float*  input,
                         const half* weights,
