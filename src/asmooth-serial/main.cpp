@@ -2,7 +2,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <climits>
+#include <limits>
+#include <string>
 #include <vector>
+#include "filter.h"
+#include "state_io.h"
+static_assert(sizeof(float)==4&&sizeof(int)==4&&std::numeric_limits<float>::is_iec559,"Original FP32/int32 ABI required");
 
 static void asmooth_reference(int lx, int ly, int threshold, int max_rad,
                               float *img, int *box, float *norm, float *out) {
@@ -78,12 +85,12 @@ static bool verify(int size, int max_rad, const float *norm,
   bool ok = true;
   int counts[10] = {0};
   for (int i = 0; i < size; i++) {
-    if (std::fabs(norm[i] - expected_norm[i]) > 1e-3f) {
+    if (!std::isfinite(norm[i]) || !std::isfinite(expected_norm[i]) || std::fabs(norm[i] - expected_norm[i]) > 1e-3f) {
       std::printf("norm: %d %f %f\n", i, norm[i], expected_norm[i]);
       ok = false;
       break;
     }
-    if (std::fabs(out[i] - expected_out[i]) > 1e-3f) {
+    if (!std::isfinite(out[i]) || !std::isfinite(expected_out[i]) || std::fabs(out[i] - expected_out[i]) > 1e-3f) {
       std::printf("out: %d %f %f\n", i, out[i], expected_out[i]);
       ok = false;
       break;
@@ -118,13 +125,18 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  const int lx = std::atoi(argv[1]);
+  int args[4];
+  try{for(int i=0;i<4;++i){std::size_t used=0;args[i]=std::stoi(argv[i+1],&used);if(used!=std::strlen(argv[i+1]))return 1;}}
+  catch(...){return 1;}
+  if(args[0]<=0||args[0]>46340||args[2]>10||args[3]<=0){std::fprintf(stderr,"Unsupported image size/radius/repeat\n");return 1;}
+  const int lx = args[0];
   const int ly = lx;
   const int size = lx * ly;
-  const int threshold = std::atoi(argv[2]);
-  const int max_rad = std::atoi(argv[3]);
-  const int repeat = std::atoi(argv[4]);
+  const int threshold = args[1];
+  const int max_rad = args[2];
+  const int repeat = args[3];
 
+  try {
   std::vector<float> original(size);
   std::vector<float> img(size);
   std::vector<float> expected_img(size);
@@ -144,12 +156,11 @@ int main(int argc, char **argv) {
   for (int r = 0; r < repeat; r++) {
     img = original;
     std::fill(norm.begin(), norm.end(), 0.0f);
-    std::fill(box.begin(), box.end(), 0);
-    std::fill(out.begin(), out.end(), 0.0f);
 
     const auto start = std::chrono::steady_clock::now();
-    asmooth_reference(lx, ly, threshold, max_rad, img.data(), box.data(),
-                      norm.data(), out.data());
+    choose_boxes(lx,ly,threshold,max_rad,img.data(),box.data(),norm.data());
+    normalize_image(lx,ly,img.data(),norm.data());
+    resmooth_image(lx,ly,img.data(),box.data(),out.data());
     const auto end = std::chrono::steady_clock::now();
     time_ns +=
         (double)std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
@@ -165,8 +176,14 @@ int main(int argc, char **argv) {
                     expected_box.data(), expected_norm.data(),
                     expected_out.data());
 
-  return verify(size, max_rad, norm.data(), expected_norm.data(), out.data(),
+  bool exact=std::memcmp(img.data(),expected_img.data(),size*sizeof(float))==0&&
+             std::memcmp(norm.data(),expected_norm.data(),size*sizeof(float))==0&&
+             std::memcmp(out.data(),expected_out.data(),size*sizeof(float))==0&&
+             std::memcmp(box.data(),expected_box.data(),size*sizeof(int))==0;
+  std::fprintf(stderr,"ASmooth complete-source arrays=4 values=%llu exact=%d\n",(unsigned long long)(4ULL*size),int(exact));
+  bool ok=verify(size, max_rad, norm.data(), expected_norm.data(), out.data(),
                 expected_out.data(), box.data(), expected_box.data())
-             ? 0
-             : 1;
+             &&exact;
+  return ok&&asmooth_state(lx,threshold,max_rad,repeat,original.data(),img.data(),norm.data(),out.data(),box.data())?0:1;
+  }catch(const std::exception&error){std::fprintf(stderr,"ASmooth allocation/computation: %s\n",error.what());return 1;}
 }

@@ -4,8 +4,8 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp filter.cpp state_io.cpp
+obj     = main.o filter.o state_io.o
 
 CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
 
@@ -23,11 +23,11 @@ all: $(program)
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp filter.h state_io.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 10000 1 5 1
+	$(LAUNCHER) ./$(program) 8192 2000 9 100

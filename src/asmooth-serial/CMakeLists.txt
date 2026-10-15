@@ -1,1 +1,6 @@
-add_executable(asmooth-serial main.cpp)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(asmooth_serial LANGUAGES CXX)
+endif()
+add_executable(asmooth-serial main.cpp filter.cpp state_io.cpp)
+target_compile_features(asmooth-serial PRIVATE cxx_std_17)
