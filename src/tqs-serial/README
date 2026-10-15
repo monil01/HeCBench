@@ -1,0 +1,93 @@
+Task queue system (TQ)
+
+Scalar reference derived from the complete original OpenMP and CUDA TQS.
+Original IMPACT/University of Cordoba/University of Illinois copyright,
+redistribution terms and disclaimer are retained in source and LICENSE.
+
+Build and original workload (from repository root):
+
+    make -C src/tqs-serial
+    make -C src/tqs-serial run
+
+This runs ./main -f ../tqs-cuda/input/patternsNP100NB512FB25.txt from the
+serial directory, without changing defaults: 320 teams x64 lanes, pool3200,
+queue320, heavy1000 additions/lane, 5 warmups plus1000 repetitions. All1005
+physical repetitions run. Despite usage calling warmups untimed, the source
+actually times all1005; this reference retains that timing membership.
+No RNG occurs: all task types come from the authentic pattern file.
+
+Input contains101 rows of512 binary values (51712 total). Default -k1 is the
+second row, containing128 heavy entries. Its repeated3200-task pool has802
+heavy and2398 light tasks. Authentic tracked read-only input SHA256:
+c42962ad2d742b43e6587917f0dd74e51a808409351722031ba70f6f19203855.
+No recovery/nonserial writes are needed. INPUT=... can override the Make input.
+
+Source pipeline and work
+------------------------
+The host routine only enqueues task structs and copies data, incrementing its
+written counter. -t is parsed/validated but unused in the original: there is
+no separate CPU compute lane/task queue to invent. Each batch uploads the
+unchanged host consumed0 to a distinct device-style counter and copies the
+task/data queue. Each team's lane0 claims an index, publishes id/op before
+its barrier, all logical lanes execute the task, then lane0 claims again.
+Heavy tasks physically add lane_count1000 times to each lane and then add
+global task id. Light tasks add lane_count once then id. Data remains source
+32-bit int; CLI rejects source-overflow configurations. No FP tolerance exists.
+Volatile scalar updates prevent compiler strength-reducing heavy work into
+an analytical shortcut. No cached results, skipped repetitions, generic queue
+substitute, threads, atomics runtime, SIMD or offload is used.
+
+Canonical atomic order: ascending teams make initial claims, then ascending
+active teams complete their lane/barrier phase and next claim each round.
+This is one valid source atomic schedule, not measured GPU scheduling parity.
+It gives queue-index owner index%teams and consumed=count+teams, including
+one terminal claim per team. Exhausted source code reads past the queue before
+testing bounds. This port preserves each claim/counter increment but safely
+publishes unused sentinel(-1,0) for exhausted tasks. Source int-buffer/task
+reinterpretation is replaced by typed shared state with the same fields.
+
+Original stripped serial also failed to restore the host0 counter upload each
+batch. Original verification skips light pattern0 and unconditionally prints
+Test Passed after reporting failure. This port checks every heavy/light lane
+exactly and returns failure without contradictory success. Small pools no
+longer overwrite a512-entry pattern buffer, and final partial queues process
+all real remaining tasks safely. Default original shapes/work are unchanged.
+
+Validation and capture
+-----------------------
+    make -C src/tqs-serial accuracy check
+    bash src/tqs-serial/validate.sh
+    # Once only, after bounded gates and source freeze:
+    bash src/tqs-serial/run_standard.sh
+
+validate.sh runs13293 exhaustive small queue permutations/op patterns/team/
+lane/iteration cases, source CPU replay, independent affine update math,
+claim counts/canonical owners/exact-once visits/exhausted states, boundary
+canaries, zero-heavy and maximum-lane cases. Bounded actual native captures
+exercise partial queues/multiple repetitions and pattern100, with ASan/UBSan,
+standalone CMake/CTest/native/source replay, full input and CLI rejection.
+
+TQS_CAPTURE=/absolute/path records the entire authentic input/task pool and
+EVERY physical batch: host/device task queues, host/device input data, host
+written/reset counters, final consumed count, per-team terminal state,
+task owners/visits, scalar-addition counter, full device output, and full
+host output pool per repetition. Observer/I/O has no role in computation;
+capture I/O durations are excluded from the original reset/enqueue/copy/
+kernel/copyback total timing. Observer bookkeeping and volatile CPU work
+make this correctness-reference timing, not an accelerator speed comparison.
+
+accuracy patternfile capture independently parses all input, replays the
+source lane bodies and canonical publication/claim phases for EVERY actual
+batch/repetition (not cached repeated work), and compares every lane output,
+queue/counter/owner/visit/team state and host pool exactly. Separate 64-bit
+validation mathematics checks initial+lanes*(heavy_iterations or1)+task_id,
+operation totals, exact-once coverage, owners and terminal claims. Production
+does not use this formula. There is no tolerance/precision relaxation.
+
+Private logs: .porting-state/porting_logs/tqs-serial/. The standard runner
+uses a durable full.once guard, actual native/accuracy/pipeline exits and
+source/binary/input/capture hashes. Do not duplicate a live run, remove its
+guard, change frozen source or re-run the full standard for a focused review.
+
+Read more: L. Chen, O. Villa, S. Krishnamoorthy, and G. Gao, Dynamic load
+balancing on single- and multi-GPU systems, IPDPS, 2010.
