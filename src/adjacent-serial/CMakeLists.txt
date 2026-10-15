@@ -1,8 +1,15 @@
-# adjacent-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME adjacent
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(adjacent_serial LANGUAGES CXX)
+add_library(kernels OBJECT main.cpp)
+target_compile_definitions(kernels PRIVATE ADJACENT_KERNEL_ONLY)
+target_compile_features(kernels PRIVATE cxx_std_17)
+target_compile_options(kernels PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+add_executable(main main.cpp $<TARGET_OBJECTS:kernels>)
+target_compile_definitions(main PRIVATE ADJACENT_DRIVER_ONLY)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+add_executable(accuracy check/accuracy.cpp $<TARGET_OBJECTS:kernels>)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+target_compile_options(accuracy PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+enable_testing()
+add_test(NAME adjacent_math COMMAND accuracy --fixtures)
