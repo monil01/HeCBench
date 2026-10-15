@@ -12,11 +12,17 @@ all: $(program)
 $(program): $(obj)
 	$(CXX) $(CXXFLAGS) $(obj) -o $@
 
-%.o: %.cpp
+%.o: %.cpp ImgPixel.hpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
 	rm -f $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 512 512 256 3
+	$(LAUNCHER) ./$(program) 7680 4320 256 100
+
+accuracy: accuracy.cpp main.cpp ImgPixel.hpp source_fractal.hpp
+	$(CXX) $(CXXFLAGS) accuracy.cpp -o $@
+
+test: accuracy
+	./accuracy --fixtures
