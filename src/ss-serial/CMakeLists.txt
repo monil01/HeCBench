@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(ss_serial LANGUAGES C CXX)
+add_executable(main main.cpp search_kernels.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_definitions(main PRIVATE SS_INPUT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
