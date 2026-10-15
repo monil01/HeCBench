@@ -3,26 +3,11 @@
 #include <cstdio>
 #include <cmath>
 
-#define BLOCK_SIZE 256
-
-// A C model derived from the OpenCL kernel 
-void softMax_cpu(const int numSlice, const int sliceSize, const float* src, float* dest) {
-  for (int i = 0; i < numSlice; i++) {
-    float max_ = src[i * sliceSize];
-    for (int j = 1; j < sliceSize; j++) {
-      max_ = (max_ < src[i * sliceSize + j]) ? src[i * sliceSize + j] : max_;
-    }
-    float sum = 0;
-    for (int j = 0; j < sliceSize; j++) {
-      float e = expf(src[i * sliceSize + j] - max_);
-      sum += e;
-      dest[i * sliceSize + j] = e;
-    }
-    for (int j = 0; j < sliceSize; j++) {
-      dest[i * sliceSize + j] /= sum;
-    }
-  }
-}
+#include <cerrno>
+#include <climits>
+#include <cstdint>
+#include "kernel.h"
+#include "state_io.h"
 
 int main(int argc, char* argv[]) {
   if (argc != 4 && argc != 5) {
@@ -30,16 +15,35 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  int numSlice = atoi(argv[1]);
-  int sliceSize = atoi(argv[2]);
-  // If 4 args after argv[0], skip the 3rd (impl index used by CUDA variant)
-  int repeat = (argc == 5) ? atoi(argv[4]) : atoi(argv[3]);
-  int numElem = numSlice * sliceSize;
+  setvbuf(stdout,nullptr,_IOLBF,0);
+  int args[4]={};
+  for(int k=1;k<argc;++k){
+    errno=0;char* tail=nullptr;long value=strtol(argv[k],&tail,10);
+    bool selector=argc==5&&k==3;
+    if(errno||tail==argv[k]||*tail||value<0||(!selector&&value==0)||value>INT_MAX||
+       (selector&&value>1)||argv[k][0]<'0'||argv[k][0]>'9'){
+      fprintf(stderr,"Invalid softmax dimensions, selector or repeat\n");return 1;
+    }
+    args[k-1]=int(value);
+  }
+  int numSlice=args[0],sliceSize=args[1],repeat=argc==5?args[3]:args[2];
+  if(numSlice>INT_MAX/sliceSize){fprintf(stderr,"Softmax shape overflow\n");return 1;}
+  int numElem=numSlice*sliceSize;
+  if(std::size_t(numElem)>(SIZE_MAX-1023)/sizeof(float)){
+    fprintf(stderr,"Softmax allocation size overflow\n");return 1;
+  }
+  // Round allocation capacity ONLY; no input/RNG/iteration padding is added.
+  std::size_t bytes=std::size_t(numElem)*sizeof(float);
+  std::size_t aligned_bytes=(bytes+1023)/1024*1024;
 
-  float* input = (float*) aligned_alloc(1024, sizeof(float) * numElem);
-  float* output_gpu = (float*) aligned_alloc(1024, sizeof(float) * numElem);
-  float* output_cpu = (float*) aligned_alloc(1024, sizeof(float) * numElem);
+  float* input = (float*) aligned_alloc(1024, aligned_bytes);
+  float* output_gpu = (float*) aligned_alloc(1024, aligned_bytes);
+  float* output_cpu = (float*) aligned_alloc(1024, aligned_bytes);
 
+  if(!input||!output_gpu||!output_cpu){
+    fprintf(stderr,"Softmax allocation failed\n");free(input);free(output_gpu);free(output_cpu);return 1;
+  }
+  int status=0;
   srand(2);
   for (int i = 0; i < numSlice; i++)
     for (int j = 0; j < sliceSize; j++)
@@ -49,19 +53,7 @@ int main(int argc, char* argv[]) {
     auto start = std::chrono::steady_clock::now();
   
     for (int n = 0; n < repeat; n++) {
-      for (int i = 0; i < numSlice; i++) {
-        float max_ = input[i * sliceSize];
-        for (int j = 1; j < sliceSize; j++) {
-          max_ = (max_ < input[i * sliceSize + j]) ? input[i * sliceSize + j] : max_;
-        }
-        float sum = 0;
-        for (int j = 0; j < sliceSize; j++) {
-          sum += expf(input[i * sliceSize + j] - max_);
-        }
-        for (int j = 0; j < sliceSize; j++) {
-          output_gpu[i * sliceSize + j] = expf(input[i * sliceSize + j] - max_) / sum;
-        }
-      }
+      softMax(numSlice,sliceSize,input,output_gpu);
     }
   
     auto end = std::chrono::steady_clock::now();
@@ -73,16 +65,18 @@ int main(int argc, char* argv[]) {
   bool ok = true;
   softMax_cpu(numSlice, sliceSize, input, output_cpu);
   for (int i = 0; i < numElem; i++) {
-    if (fabsf(output_cpu[i] - output_gpu[i]) > 1e-3) {
+    if (!std::isfinite(output_cpu[i]) || !std::isfinite(output_gpu[i]) || fabsf(output_cpu[i] - output_gpu[i]) > 1e-3) {
       printf("@index %d host: %f device: %f\n", i, output_cpu[i], output_gpu[i]);
       ok = false;
       break;
     }
   }
   printf("%s\n", ok ? "PASS" : "FAIL");
+  if(!ok)status=1;
+  if(!softmax_state(input,output_gpu,output_cpu,numSlice,sliceSize,repeat))status=1;
 
   free(input);
   free(output_cpu);
   free(output_gpu);
-  return 0;
+  return status;
 }
