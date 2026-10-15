@@ -8,6 +8,11 @@
 #include <math.h>
 #include <algorithm>
 #include <chrono>
+#include <cerrno>
+#include <climits>
+#include <vector>
+#include <stdexcept>
+#include "capture.h"
 #include "kernel.h"
 #include "reference.h"
 
@@ -17,7 +22,16 @@ void printHelp(void);
 
 // Main program
 
-int main(int argc, char **argv){
+static int integer(const char* text) {
+  char* end;
+  errno = 0;
+  long value = strtol(text, &end, 10);
+  if (errno || !*text || *end || value < 0 || value > INT_MAX)
+    throw std::runtime_error("invalid integer argument");
+  return int(value);
+}
+
+int main(int argc, char **argv) try {
 
   // check command line inputs
 
@@ -26,26 +40,30 @@ int main(int argc, char **argv){
     return 1;
   }
 
-  const int NX = atoi(argv[1]);
-  const int NY = atoi(argv[2]);
-  const int NZ = atoi(argv[3]);
-  const int REPEAT = atoi(argv[4]);
-  const int verify = atoi(argv[5]);
+  const int NX = integer(argv[1]);
+  const int NY = integer(argv[2]);
+  const int NZ = integer(argv[3]);
+  const int REPEAT = integer(argv[4]);
+  const int verify = integer(argv[5]);
 
   // NX is a multiple of 32
   if (NX <= 0 || NX % 32 != 0 || NY <= 0 || NZ <= 0 || REPEAT <= 0) return 1;
+  if (size_t(NX) > size_t(INT_MAX) / size_t(NY) / size_t(NZ) || verify > 1)
+    throw std::runtime_error("grid exceeds source int indexing or invalid verification flag");
 
   printf("\nGrid dimensions: %d x %d x %d\n", NX, NY, NZ);
   printf("Result verification %s \n", verify ? "enabled" : "disabled");
  
   // allocate memory for arrays
 
-  const size_t grid3D_size = NX * NY * NZ ;
+  const size_t grid3D_size = size_t(NX) * NY * NZ;
   const size_t grid3D_bytes = grid3D_size * sizeof(float);
 
-  float *h_u1 = (float *) malloc (grid3D_bytes);
-  float *h_u2 = (float *) malloc (grid3D_bytes);
-  float *h_u3 = (float *) malloc (grid3D_bytes);
+  std::vector<float> storage1(grid3D_size), storage2(grid3D_size), storage3(grid3D_size);
+  float *h_u1 = storage1.data();
+  float *h_u2 = storage2.data();
+  float *h_u3 = storage3.data();
+  Capture evidence(NX, NY, NZ, REPEAT, grid3D_size);
 
   const int pitch = NX;
 
@@ -68,11 +86,12 @@ int main(int argc, char **argv){
   {
     // Warmup
     laplace3d(NX, NY, NZ, pitch, h_u1, h_u2);
+    evidence.field(h_u2);
 
     // Execute GPU kernel
     auto start = std::chrono::steady_clock::now();
 
-    for (i = 1; i <= REPEAT; ++i) {
+    for (i = 0; i < REPEAT; ++i) {
       laplace3d(NX, NY, NZ, pitch, h_u1, h_u2);
       std::swap(h_u1, h_u2);
     }
@@ -82,39 +101,43 @@ int main(int argc, char **argv){
     printf("Average kernel execution time: %f (s)\n", (time * 1e-9f) / REPEAT);
   }
   // overwrite the h1_u array on the host after exiting the omp target data region
+  evidence.field(h_u1);
+  evidence.field(h_u2);
+  evidence.finish();
+  bool ok = true;
+  for (size_t p = 0; p < grid3D_size; ++p)
+    if (!std::isfinite(h_u1[p]) || !std::isfinite(h_u2[p])) ok = false;
 
   if (verify) {
     // Reference
     memcpy(h_u2, h_u3, grid3D_bytes);
-    for (i = 1; i <= REPEAT; ++i) {
+    for (i = 0; i < REPEAT; ++i) {
       reference(NX, NY, NZ, h_u2, h_u3);
       std::swap(h_u2, h_u3);
     }
 
     // verify (may take long for large grid sizes)
-    bool ok = true;
     float err = 0.f;
     for (k=0; k<NZ; k++) {
       for (j=0; j<NY; j++) {
         for (i=0; i<NX; i++) {
           int ind = i + j*NX + k*NX*NY;
           err += (h_u1[ind]-h_u2[ind])*(h_u1[ind]-h_u2[ind]);
-          if (fabsf(h_u1[ind] - h_u2[ind]) > 1e-3f) {
+          if (!std::isfinite(h_u2[ind]) || fabsf(h_u1[ind] - h_u2[ind]) > 1e-3f) {
             ok = false;
           }
         }
       }
     }
-    printf("\n RMS error = %f \n", sqrtf(err/ NX*NY*NZ));
+    printf("\n RMS error = %f \n", sqrtf(err / grid3D_size));
     printf(" %s\n", ok ? "PASS" : "FAIL");
   }
 
  // Release CPU memory
-  free(h_u1);
-  free(h_u2);
-  free(h_u3);
-
-  return 0;
+  return ok ? 0 : 2;
+} catch (const std::exception& error) {
+  fprintf(stderr, "laplace3d: %s\n", error.what());
+  return 1;
 }
 
 
