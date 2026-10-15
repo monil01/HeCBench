@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 // Copyright (C) 2013-2018 Altera Corporation, San Jose, California, USA. All rights reserved.
 // Permission is hereby granted, free of charge, to any person obtaining a copy of this
 // software and associated documentation files (the "Software"), to deal in the Software
@@ -25,6 +24,9 @@
 #include <time.h>
 #include <string.h>
 #include <math.h>
+#include <errno.h>
+#include <limits.h>
+#include "score_kernels.h"
 #include "options.h"
 #include "scoped_ptrs.h"
 using namespace aocl_utils;
@@ -128,6 +130,7 @@ void setupData()
     ulong start_line = total_doc_size / (2*block_size);
     ulong end_line = start_line + size / (2*block_size) - 1;
 
+    if (size > UINT_MAX-total_doc_size) { fprintf(stderr,"ERROR: source corpus index overflow\n"); exit(1); }
     total_doc_size += size;
     total_doc_size_no_padding += unpadded_size;
     h_docSizes[i] = unpadded_size;
@@ -181,13 +184,13 @@ void setupData()
     h_profileWeights[entry] = 10;
 
     uint hash1 = entry >> BLOOM_1;  //this gives me the top 16 bits of the 24bit word id
-    h_isWordInProfileHash[ hash1 >> 5 ] |= 1 << (hash1 & 0x1f);
+    h_isWordInProfileHash[ hash1 >> 5 ] |= 1u << (hash1 & 0x1f);
     uint hash2 = entry & BLOOM_2;  //this gives me the bottom 16 bits of the 24bit word id
-    h_isWordInProfileHash[ hash2 >> 5 ] |= 1 << (hash2 & 0x1f);
+    h_isWordInProfileHash[ hash2 >> 5 ] |= 1u << (hash2 & 0x1f);
   }
 }
 
-void runOnCPU()
+bool runOnCPU()
 {
   // go through each document in turn, and compute the score
   scoped_aligned_ptr<ulong> cpu_profileScore;
@@ -207,9 +210,9 @@ void runOnCPU()
       uint frequency = curr_entry & 0x00ff;
       uint word_id = curr_entry >> 8;
       uint hash1 = word_id >> BLOOM_1;  //this gives me the top 16 bits of the 24bit word id
-      bool inh1 = h_isWordInProfileHash[ hash1 >> 5 ] & ( 1 << (hash1 & 0x1f));
+      bool inh1 = h_isWordInProfileHash[ hash1 >> 5 ] & ( 1u << (hash1 & 0x1f));
       uint hash2 = word_id & BLOOM_2;  //this gives me the bottom 16 bits of the 24bit word id
-      bool inh2 = h_isWordInProfileHash[ hash2 >> 5 ] & ( 1 << (hash2 & 0x1f));
+      bool inh2 = h_isWordInProfileHash[ hash2 >> 5 ] & ( 1u << (hash2 & 0x1f));
 
       if (inh1 && inh2)
       {
@@ -225,9 +228,9 @@ void runOnCPU()
       uint frequency = curr_entry & 0x00ff;
       uint word_id = curr_entry >> 8;
       uint hash1 = word_id >> BLOOM_1;  //this gives me the top 16 bits of the 24bit word id
-      bool inh1 = h_isWordInProfileHash[ hash1 >> 5 ] & ( 1 << (hash1 & 0x1f));
+      bool inh1 = h_isWordInProfileHash[ hash1 >> 5 ] & ( 1u << (hash1 & 0x1f));
       uint hash2 = word_id & BLOOM_2;  //this gives me the bottom 16 bits of the 24bit word id
-      bool inh2 = h_isWordInProfileHash[ hash2 >> 5 ] & ( 1 << (hash2 & 0x1f));
+      bool inh2 = h_isWordInProfileHash[ hash2 >> 5 ] & ( 1u << (hash2 & 0x1f));
 
       if (inh1 && inh2)
       {
@@ -246,39 +249,42 @@ void runOnCPU()
     if (cpu_profileScore[doci] != h_profileScore[doci]) {
       printf("FAILED\n   : doc[%d] score: CPU = %lu, Device = %lu\n", \
           doci, cpu_profileScore[doci], h_profileScore[doci]);
-      return;
+      return false;
     }
   }
   printf( "Verification: PASS\n" );
+  return true;
 }
 
 
-ulong mulfp( ulong weight, uint freq )
-{
-  uint part1 = weight & 0xFFFFF;         // lower 24-bits of weight
-  uint part2 = (weight >> 24) & 0xFFFF;  // next 16-bits
 
-  uint res1 = part1 * freq;
-  uint res2 = part2 * freq;
 
-  return (ulong)res1 + (((ulong)res2) << 24);
+#include "state_io.h"
+
+static uint positive_option(const std::string &value) {
+  errno=0;char *end=nullptr;
+  unsigned long long parsed=strtoull(value.c_str(),&end,10);
+  if(value.empty()||value[0]=='-'||errno||!end||*end||parsed==0||parsed>UINT_MAX) {
+    fprintf(stderr,"ERROR: n and p require positive uint32 values\n");exit(1);
+  }
+  return (uint)parsed;
 }
-
 
 int main(int argc, char** argv)
 {
   Options options(argc, argv);
   // Optional argument to specify the problem size.
   if(options.has("n")) {
-    total_num_docs = options.get<uint>("n");
+    total_num_docs = positive_option(options.get("n"));
   }
   printf("Total number of documents: %u\n", total_num_docs);
 
   if(options.has("p")) {
-    repeat = options.get<uint>("p");
+    repeat = positive_option(options.get("p"));
   }
   printf("Kernel execution count: %u\n", repeat);
 
+  if (total_num_docs > UINT_MAX/128) { fprintf(stderr,"ERROR: document padding exceeds source uint32 index range\n"); return 1; }
   srand(2);
   printf("RAND_MAX: %d\n", RAND_MAX);
   printf("Allocating and setting up data\n");
@@ -305,76 +311,11 @@ int main(int argc, char** argv)
 {
   const double start_time = getCurrentTimestamp();
   for (uint i=0; i<repeat; i++) {
-    {
-       ulong partial[NUM_THREADS_PER_WG/MANUAL_VECTOR];
-       {
-         int gid = omp_get_team_num() * omp_get_num_threads() + omp_get_thread_num();
-     
-         uint curr_entry[MANUAL_VECTOR];
-         uint word_id[MANUAL_VECTOR];
-         uint freq[MANUAL_VECTOR];
-         uint hash1[MANUAL_VECTOR];
-         uint hash2[MANUAL_VECTOR];
-         bool is_end[MANUAL_VECTOR];
-         bool make_access[MANUAL_VECTOR];
-     
-         ulong sum = 0;
-         //#pragma unroll
-         for (uint i=0; i<MANUAL_VECTOR; i++) {
-           curr_entry[i] = d_docWordFrequencies_dimm1[gid*MANUAL_VECTOR + i]; 
-           freq[i] = curr_entry[i] & 0xff;
-           word_id[i] = curr_entry[i] >> 8;
-           is_end[i] = curr_entry[i] == docEndingTag;
-           hash1[i] = word_id[i] >> BLOOM_1;
-           hash2[i] = word_id[i] & BLOOM_2;
-           make_access[i] = !is_end[i] && ((d_isWordInProfileHash[ hash1[i] >> 5 ] >> (hash1[i] & 0x1f)) & 0x1) 
-             && ((d_isWordInProfileHash[ hash2[i] >> 5 ] >> (hash2[i] & 0x1f)) & 0x1); 
-           if (make_access[i]) {
-             sum += mulfp(d_profileWeights[word_id[i]],freq[i]);
-           }
-         }
-     
-         //#pragma unroll
-         for (uint i=0; i<MANUAL_VECTOR; i++) {
-           curr_entry[i] = d_docWordFrequencies_dimm2[gid*MANUAL_VECTOR + i]; 
-           freq[i] = curr_entry[i] & 0xff;
-           word_id[i] = curr_entry[i] >> 8;
-           is_end[i] = curr_entry[i] == docEndingTag;
-           hash1[i] = word_id[i] >> BLOOM_1;
-           hash2[i] = word_id[i] & BLOOM_2;
-           make_access[i] = !is_end[i] && ((d_isWordInProfileHash[ hash1[i] >> 5 ] >> (hash1[i] & 0x1f)) & 0x1) 
-             && ((d_isWordInProfileHash[ hash2[i] >> 5 ] >> (hash2[i] & 0x1f)) & 0x1); 
-           if (make_access[i]) {
-             sum += mulfp(d_profileWeights[word_id[i]],freq[i]);
-           }
-         }
-     
-         partial[omp_get_thread_num()] = sum;
-     
-         if (omp_get_thread_num() == 0) {
-           ulong final_result = partial[0] + partial[1] + partial[2] + partial[3] + 
-                                partial[4] + partial[5] + partial[6] + partial[7] ;
-           d_partialSums_dimm1[omp_get_team_num()] = (uint) (final_result >> 32); 
-           d_partialSums_dimm2[omp_get_team_num()] = (uint) (final_result & 0xFFFFFFFF); 
-         }
-       }
-    }
-     
-    for (int gid = 0; gid < total_num_docs; gid++) {
-      ulong info = d_docInfo[gid];
-      unsigned start = info >> 32;
-      unsigned end = info & 0xFFFFFFFF;
-    
-      ulong total = 0;
-      //#pragma unroll 2
-      for (unsigned i=start; i<=end; i++) {
-        ulong upper = d_partialSums_dimm1[i];
-        ulong lower = d_partialSums_dimm2[i];
-        ulong sum = (upper << 32) | lower;
-        total += sum;
-      }
-      d_profileScore[gid] = total;
-    }
+    score_compute(d_docWordFrequencies_dimm1,d_docWordFrequencies_dimm2,
+      d_profileWeights,d_isWordInProfileHash,(uint)global_size,
+      d_partialSums_dimm1,d_partialSums_dimm2);
+    score_reduce(d_docInfo,d_partialSums_dimm1,d_partialSums_dimm2,
+      total_num_docs,d_profileScore);
   }
   const double end_time = getCurrentTimestamp();
   double kernelExecutionTime = (end_time - start_time)/repeat;
@@ -385,7 +326,9 @@ int main(int argc, char** argv)
 
   printf("Done\n");
 
-  runOnCPU();
+  bool ok = runOnCPU();
+  if (write_score_state(d_partialSums_dimm1,d_partialSums_dimm2)) return 2;
+  return ok ? 0 : 1;
 }
 
 

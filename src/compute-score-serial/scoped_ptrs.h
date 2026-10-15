@@ -32,6 +32,7 @@ void *alignedMalloc(size_t size) {
   void *result = NULL;
   int rc;
   rc = posix_memalign (&result, 1024, size);
+  if (rc || !result) { fprintf(stderr, "ERROR: aligned allocation failed (%zu bytes)\n",size); exit(1); }
   return result;
 }
 
