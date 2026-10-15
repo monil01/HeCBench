@@ -1,11 +1,11 @@
-# bfs-omp/CMakeLists.txt
-
-set(INC_DIR "${CMAKE_CURRENT_LIST_DIR}/../bfs-sycl")
-
-add_hecbench_benchmark(
-    NAME bfs
-    MODEL omp
-    SOURCES bfs.cpp
-    CATEGORIES graph algorithms
-    INCLUDE_DIRS ${INC_DIR}
-)
+cmake_minimum_required(VERSION 3.10)
+project(bfs_serial LANGUAGES CXX)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+add_executable(main bfs.cpp kernel.cpp reference.cpp graph.cpp capture.cpp)
+add_executable(accuracy accuracy.cpp kernel.cpp reference.cpp graph.cpp capture.cpp)
+foreach(target main accuracy)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -fno-lto)
+endforeach()
+enable_testing()
+add_test(NAME bfs-fixtures COMMAND accuracy --fixtures)
