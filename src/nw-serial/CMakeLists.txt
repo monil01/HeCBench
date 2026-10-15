@@ -1,8 +1,13 @@
-# nw-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME nw
-    MODEL omp
-    SOURCES nw.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+project(nw_serial LANGUAGES CXX)
+add_executable(nw-serial nw.cpp kernels.cpp trace.cpp)
+target_compile_features(nw-serial PRIVATE cxx_std_17)
+target_include_directories(nw-serial PRIVATE ../nw-cuda)
+option(NW_TRACEBACK "Preserve existing serial Make's TRACEBACK mode" ON)
+if(NW_TRACEBACK)
+  target_compile_definitions(nw-serial PRIVATE TRACEBACK)
+endif()
+target_compile_options(nw-serial PRIVATE -O3 -Wall -Wextra -fno-lto
+  -fno-tree-vectorize -fno-tree-slp-vectorize)
+target_link_options(nw-serial PRIVATE -fno-lto)
+set_property(TARGET nw-serial PROPERTY INTERPROCEDURAL_OPTIMIZATION FALSE)

@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = nw.cpp
-obj     = nw.o
+source  = nw.cpp kernels.cpp trace.cpp
+obj     = nw.o kernels.o trace.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../nw-cuda -I../include -DTRACEBACK
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -I../nw-cuda -DTRACEBACK -fno-lto -fno-tree-vectorize -fno-tree-slp-vectorize
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,11 +25,15 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernels.h trace.h state_io.h ../nw-cuda/reference.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj)
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 16384 10 100
+
+.PHONY: clean run check
+check:
+	python3 check/gates.py
