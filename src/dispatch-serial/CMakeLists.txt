@@ -1,6 +1,8 @@
-add_hecbench_benchmark(
-    NAME dispatch
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(dispatch_serial LANGUAGES CXX)
+add_executable(main main.cpp kernel.cpp stats.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(accuracy accuracy.cpp stats.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+enable_testing()
+add_test(NAME dispatch-statistics COMMAND accuracy)
