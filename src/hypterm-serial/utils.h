@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 #define TOLERANCE 1e-3
 
@@ -17,7 +18,8 @@ static T get_random() {
 
 template<typename T>
 static T* getRandom3DArray(int height, int width_y, int width_x) {
-  T (*a)[D][D] = (T (*)[D][D])new T[height*D*D];
+  T (*a)[D][D] = (T (*)[D][D])new(std::nothrow) T[height*D*D];
+  if(!a)return nullptr;
   for (int i = 0; i < height; i++)
     for (int j = 0; j < width_y; j++)
       for (int k = 0; k < width_x; k++) {
@@ -28,7 +30,8 @@ static T* getRandom3DArray(int height, int width_y, int width_x) {
 
 template<typename T>
 static T* getZero3DArray(int height, int width_y, int width_x) {
-  T (*a)[D][D] = (T (*)[D][D])new T[height*D*D];
+  T (*a)[D][D] = (T (*)[D][D])new(std::nothrow) T[height*D*D];
+  if(!a)return nullptr;
   memset((void*)a, 0, sizeof(T) * height * width_y * width_x);
   return (T*)a;
 }
