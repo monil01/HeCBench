@@ -1,7 +1,12 @@
-#include "omp_serial_stub.h"
+// Modified serial host driver: separate original search passes, guarded inputs
+// and optional full-state capture. No change to source search comparisons.
 #include <cstdlib>
 #include <chrono>
 #include <iostream>
+#include <cerrno>
+#include <climits>
+#include "kernels.h"
+#include "state_io.h"
 
 #ifndef Real_t 
 #define Real_t float
@@ -18,19 +23,7 @@ void bs ( const size_t aSize,
 {
   auto start = std::chrono::steady_clock::now();
   for (int i= 0; i < repeat; i++) {
-    for (int i = 0; i < zSize; i++) { 
-      T z = acc_z[i];
-      size_t low = 0;
-      size_t high = n;
-      while (high - low > 1) {
-        size_t mid = low + (high - low)/2;
-        if (z < acc_a[mid])
-          high = mid;
-        else
-          low = mid;
-      }
-      acc_r[i] = low;
-    }
+    kernel_BS<T>(acc_a,acc_z,acc_r,zSize,n);
   }
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
@@ -48,20 +41,7 @@ void bs2 ( const size_t aSize,
 {
   auto start = std::chrono::steady_clock::now();
   for (int i= 0; i < repeat; i++) {
-    for (int i = 0; i < zSize; i++) { 
-      unsigned  nbits = 0;
-      while (n >> nbits) nbits++;
-      size_t k = 1ULL << (nbits - 1);
-      T z = acc_z[i];
-      size_t idx = (acc_a[k] <= z) ? k : 0;
-      while (k >>= 1) {
-        size_t r = idx | k;
-        if (r < n && z >= acc_a[r]) { 
-          idx = r;
-        }
-      }
-      acc_r[i] = idx;
-    }
+    kernel_BS2<T>(acc_a,acc_z,acc_r,zSize,n);
   }
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
@@ -79,21 +59,7 @@ void bs3 ( const size_t aSize,
 {
   auto start = std::chrono::steady_clock::now();
   for (int i= 0; i < repeat; i++) {
-    for (int i = 0; i < zSize; i++) { 
-      unsigned nbits = 0;
-      while (n >> nbits) nbits++;
-      size_t k = 1ULL << (nbits - 1);
-      T z = acc_z[i];
-      size_t idx = (acc_a[k] <= z) ? k : 0;
-      while (k >>= 1) {
-        size_t r = idx | k;
-        size_t w = r < n ? r : n; 
-        if (z >= acc_a[w]) { 
-          idx = r;
-        }
-      }
-      acc_r[i] = idx;
-    }
+    kernel_BS3<T>(acc_a,acc_z,acc_r,zSize,n);
   }
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
@@ -110,26 +76,8 @@ void bs4 ( const size_t aSize,
     const int repeat )
 {
   auto start = std::chrono::steady_clock::now();
-  // FM-3: the -omp variant uses team_num*num_threads + thread_num to iterate
-  // over the zSize input in parallel. In serial those runtime calls collapse
-  // to 0 and only element 0 is processed. Rewrite as an explicit loop.
-  unsigned nbits = 0;
-  while (n >> nbits) nbits++;
-  size_t k = 1ULL << (nbits - 1);
   for (int i= 0; i < repeat; i++) {
-    for (size_t gid = 0; gid < zSize; gid++) {
-      size_t p = k;
-      T z = acc_z[gid];
-      size_t idx = (acc_a[p] <= z) ? p : 0;
-      while (p >>= 1) {
-        size_t r = idx | p;
-        size_t w = r < n ? r : n;
-        if (z >= acc_a[w]) {
-          idx = r;
-        }
-      }
-      acc_r[gid] = idx;
-    }
+    kernel_BS4<T>(acc_a,acc_z,acc_r,zSize,n);
   }
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
@@ -137,23 +85,31 @@ void bs4 ( const size_t aSize,
 }
 
 #ifdef DEBUG
-void verify(Real_t *a, Real_t *z, size_t *r, size_t aSize, size_t zSize, std::string msg)
+bool verify(Real_t *a, Real_t *z, size_t *r, size_t aSize, size_t zSize, std::string msg)
 {
   for (size_t i = 0; i < zSize; ++i)
   {
     // check result
-    if (!(r[i]+1 < aSize && a[r[i]] <= z[i] && z[i] < a[r[i] + 1]))
+    if (!(r[i] < aSize-1 && a[r[i]] <= z[i] && z[i] < a[r[i] + 1]))
     {
       std::cout << msg << ": incorrect result:" << std::endl;
       std::cout << "index = " << i << " r[index] = " << r[i] << std::endl;
-      std::cout << a[r[i]] << " <= " << z[i] << " < " << a[r[i] + 1] << std::endl;
-      break;
+      if(r[i]<aSize-1)std::cout << a[r[i]] << " <= " << z[i] << " < " << a[r[i] + 1] << std::endl;
+      return false;
     }
     // clear result
     r[i] = 0xFFFFFFFF;
   }
+  return true;
 }
 #endif
+
+static size_t positive(const char *text,size_t limit) {
+  if(!*text)return 0;
+  for(const char *p=text;*p;++p)if(*p<'0'||*p>'9')return 0;
+  errno=0;char *end;unsigned long long value=strtoull(text,&end,10);
+  return errno||*end||value<1||value>limit?0:(size_t)value;
+}
 
 int main(int argc, char* argv[])
 {
@@ -162,8 +118,9 @@ int main(int argc, char* argv[])
     return 1;
   }
 
-  size_t numElem = atol(argv[1]);
-  uint repeat = atoi(argv[2]);
+  size_t numElem = positive(argv[1],INT_MAX/2);
+  int repeat = (int)positive(argv[2],INT_MAX);
+  if(numElem<2||!repeat)return 1;
 
   srand(2);
   size_t aSize = numElem;
@@ -171,9 +128,12 @@ int main(int argc, char* argv[])
   Real_t *a = NULL;
   Real_t *z = NULL;
   size_t *r = NULL;
-  posix_memalign((void**)&a, 1024, aSize * sizeof(Real_t));
-  posix_memalign((void**)&z, 1024, zSize * sizeof(Real_t));
-  posix_memalign((void**)&r, 1024, zSize * sizeof(size_t));
+  int ea=posix_memalign((void**)&a, 1024, aSize * sizeof(Real_t));
+  int ez=posix_memalign((void**)&z, 1024, zSize * sizeof(Real_t));
+  int er=posix_memalign((void**)&r, 1024, zSize * sizeof(size_t));
+  if(ea||ez||er||!a||!z||!r) {
+    std::cerr<<"Allocation failed\n";free(a);free(z);free(r);return 1;
+  }
 
   size_t N = aSize-1;
 
@@ -185,34 +145,40 @@ int main(int argc, char* argv[])
     z[i] = rand() % N;
   }
 
+  bool ok=bsearch_save(0,aSize,zSize,repeat,sizeof(Real_t),a,z,r);
   {
     bs(aSize, zSize, a, z, r, N, repeat);
+    ok=bsearch_save(1,aSize,zSize,repeat,sizeof(Real_t),a,z,r)&&ok;
   
   #ifdef DEBUG
-    verify(a, z, r, aSize, zSize, "bs1");
+    ok=verify(a, z, r, aSize, zSize, "bs1")&&ok;
   #endif
   
     bs2(aSize, zSize, a, z, r, N, repeat);
+    ok=bsearch_save(2,aSize,zSize,repeat,sizeof(Real_t),a,z,r)&&ok;
   
   #ifdef DEBUG
-    verify(a, z, r, aSize, zSize, "bs2");
+    ok=verify(a, z, r, aSize, zSize, "bs2")&&ok;
   #endif
   
     bs3(aSize, zSize, a, z, r, N, repeat);
+    ok=bsearch_save(3,aSize,zSize,repeat,sizeof(Real_t),a,z,r)&&ok;
   
   #ifdef DEBUG
-    verify(a, z, r, aSize, zSize, "bs3");
+    ok=verify(a, z, r, aSize, zSize, "bs3")&&ok;
   #endif
   
     bs4(aSize, zSize, a, z, r, N, repeat);
+    ok=bsearch_save(4,aSize,zSize,repeat,sizeof(Real_t),a,z,r)&&ok;
   
   #ifdef DEBUG
-    verify(a, z, r, aSize, zSize, "bs4");
+    ok=verify(a, z, r, aSize, zSize, "bs4")&&ok;
+    ok=bsearch_save(5,aSize,zSize,repeat,sizeof(Real_t),a,z,r)&&ok;
   #endif
   }
 
   free(a);
   free(z);
   free(r);
-  return 0;
+  return ok?0:1;
 }

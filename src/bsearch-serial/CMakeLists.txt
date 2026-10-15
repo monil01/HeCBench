@@ -1,8 +1,11 @@
-# bsearch-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME bsearch
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(bsearch_serial LANGUAGES CXX)
+add_executable(main main.cpp kernels.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_definitions(main PRIVATE DEBUG)
+target_compile_options(main PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+add_executable(accuracy check/accuracy.cpp kernels.cpp)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+target_compile_options(accuracy PRIVATE -fno-tree-vectorize -fno-tree-slp-vectorize)
+enable_testing()
+add_test(NAME search_math COMMAND accuracy --fixtures)
