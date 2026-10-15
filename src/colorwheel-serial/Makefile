@@ -1,15 +1,21 @@
 CXX ?= g++
-CXXFLAGS ?= -O2 -std=c++11 -Wall -Wextra
+CXXFLAGS ?= -O3 -std=c++17 -Wall
 LDFLAGS ?= -lm
 TARGET = main
 
 all: $(TARGET)
 
-$(TARGET): main.cpp
+$(TARGET): main.cpp compute_color.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
 
 run: $(TARGET)
-	./$(TARGET) 1.0 128 1
+	./$(TARGET) 10 4096 100
+
+accuracy: accuracy.cpp main.cpp compute_color.hpp
+	$(CXX) $(CXXFLAGS) accuracy.cpp -o $@ $(LDFLAGS)
+
+test: accuracy
+	./accuracy --fixtures
 
 clean:
 	rm -f $(TARGET) *.o
