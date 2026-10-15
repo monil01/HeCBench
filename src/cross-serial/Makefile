@@ -4,10 +4,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernel.cpp source_cpu.cpp capture.cpp
+obj     = $(source:.cpp=.o)
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -ffp-contract=off
 LDFLAGS =
 
 all: $(program)
@@ -23,11 +23,14 @@ endif
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp cross.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) check $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) 100000 2
+	$(LAUNCHER) ./$(program) 10000000 100
+
+check: check.cpp kernel.o source_cpu.o cross.h
+	$(CC) $(CFLAGS) check.cpp kernel.o source_cpu.o -o $@
