@@ -1,4 +1,3 @@
-#include "omp_serial_stub.h"
 // https://github.com/boris-dimitrov/z4_planar_langford_multigpu
 //
 // Copyright 2017 Boris Dimitrov, Portola Valley, CA 94028.
@@ -115,6 +114,9 @@
 #include <cassert>
 #include <chrono>
 #include <cstdlib>
+#include <cstdint>
+#include <new>
+#include <stdexcept>
 #include <iostream>
 #include <iomanip>
 #include <vector>
@@ -198,6 +200,7 @@ void dfs(int64_t *p_count,
          PositionsGPUAligned<n>& pgpualigned,
          const int32_t logical_thread_index)
 {
+  static_assert(n >= 1 && n <= kMaxN, "n outside source packed-integer range");
   constexpr int two_n = 2 * n;
   constexpr int64_t msb = lsb << (int64_t)(n - 1);
   constexpr int64_t nn1 = lsb << (2 * n - 1);
@@ -261,7 +264,6 @@ if (k == two_n) {
   if (cnt < kLimit) {
     constexpr int kAlignedCnt = (n + 7) / 8;
     int64_t* dst = p_result + kAlignedCnt * cnt;
-#pragma unroll
     for (int i=0; i<kAlignedCnt; ++i) {
       dst[i] = pgpualigned[i];
     }
@@ -276,7 +278,7 @@ if (k == two_n) {
   if (kNumLogicalThreads > 1 &&
       k == k_limit &&
       // multiply by a nice Mersenne prime to divide the work evenly across the threads... it works well...
-      uint64_t(131071 * (openings[1] - openings[0]) + avail) % kNumLogicalThreads != logical_thread_index) {
+      (uint64_t(131071) * (uint64_t(openings[1]) - uint64_t(openings[0])) + uint64_t(avail)) % kNumLogicalThreads != uint64_t(logical_thread_index)) {
     // some other thread will work on this
     continue;
   }
@@ -336,21 +338,21 @@ void run_gpu_d(Results<n>& final_results) {
   int64_t count[1] = {0};
   constexpr int64_t kAlignedCnt = (n + 7) / 8;
   int64_t *results = (int64_t*) malloc (sizeof(int64_t) * kLimit * kAlignedCnt); 
+  if (!results) throw std::bad_alloc();
 
   int blocks_x = div_up(kNumLogicalThreads, kThreadsPerBlock);
 
   {
     auto start = std::chrono::steady_clock::now();
   
-    {
+    for (int tid = 0; tid < blocks_x; ++tid) {
       Availability<n> availability[kThreadsPerBlock]; 
       Open<n> open[kThreadsPerBlock]; 
       Stack<n> stack[kThreadsPerBlock];
-      PositionsGPUAligned<n> pgpualigned[kThreadsPerBlock];
+      // Padding is copied as packed words; initialize its otherwise unused bytes.
+      PositionsGPUAligned<n> pgpualigned[kThreadsPerBlock] = {};
   
-      {
-        int lid = omp_get_thread_num();
-        int tid = omp_get_team_num();
+      for (int lid = 0; lid < kThreadsPerBlock; ++lid) {
   
         const int32_t result_index = tid * kThreadsPerBlock + lid;
         dfs<n>(
@@ -370,8 +372,10 @@ void run_gpu_d(Results<n>& final_results) {
   }
   
   if (*count >= kLimit) {
-    cout << "Result for n = " << n << " will be bogus because GPU "
+    cout << "Result for n = " << n << " will be bogus because serial search "
       << " exceeded " << kLimit << " solutions.\n";
+    free(results);
+    throw std::overflow_error("source result capacity exceeded");
   }
   
   // Compact results into a vector
@@ -467,16 +471,21 @@ void print(const Positions<n>& pos) {
   cout << "\n";
 }
 
-int main(int argc, char **argv) {
+int main(int, char **) {
   int64_t known_results[64];
 
   init_known_results(known_results);
   /* we cannot do 3 and 4 anymore due to unrolling */
+  try {
   run_gpu<7>(known_results);
   run_gpu<8>(known_results);
   run_gpu<11>(known_results);
   run_gpu<12>(known_results);
   run_gpu<15>(known_results);
+  } catch (const std::exception &error) {
+    std::cerr << "Error: " << error.what() << '\n';
+    return 1;
+  }
 
   // better to run on high-end GPUs
   //run_gpu<16>(known_results);
