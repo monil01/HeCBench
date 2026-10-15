@@ -1,9 +1,14 @@
-# haversine-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME haversine
-    MODEL omp
-    SOURCES main.cpp distance.cpp
-    ENABLE_FASTMATH true
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  project(haversine_serial LANGUAGES CXX)
+endif()
+add_executable(haversine-serial main.cpp distance.cpp distance_kernel.cpp)
+add_executable(haversine-serial-check check.cpp source_cpu.cpp distance.cpp distance_kernel.cpp)
+foreach(target haversine-serial haversine-serial-check)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_options(${target} PRIVATE -Wall -Wextra -ffp-contract=off)
+endforeach()
+target_compile_options(haversine-serial-check PRIVATE -Wno-unknown-pragmas)
+enable_testing()
+add_test(NAME haversine-math COMMAND haversine-serial-check)

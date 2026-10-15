@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <chrono>
+#include <cstdint>
 
 typedef struct __attribute__((__aligned__(16)))
 {
@@ -19,4 +20,8 @@ typedef struct __attribute__((__aligned__(16)))
 #define RADIAN_TO_DEGREE  180.0 / M_PI
 #define EARTH_RADIUS_KM   6371.0
 
+extern uint64_t haversine_calls,haversine_evaluations;
+void distance_once(const double4*,double*,int);
+void distance_device(const double4*,double*,int,int);
+bool verify(int,const double*,const double*);
 #endif

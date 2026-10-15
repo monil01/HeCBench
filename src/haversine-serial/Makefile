@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp distance.cpp
-obj     = main.o distance.o
+source  = main.cpp distance.cpp distance_kernel.cpp
+obj     = $(source:.cpp=.o)
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I.
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -ffp-contract=off -I.
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,11 +25,15 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp distance.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj) check
 
 run: $(program)
-	$(LAUNCHER) ./$(program) ../geodesic-cuda/locations.txt 100
+	$(LAUNCHER) ./$(program) data/locations.txt 100
+
+check: check.cpp source_cpu.cpp ../haversine-omp/distance.cpp distance.o distance_kernel.o
+	$(CC) $(CFLAGS) -Wno-unknown-pragmas check.cpp source_cpu.cpp distance.o distance_kernel.o -o $@ $(LDFLAGS)
+.PHONY: clean run
