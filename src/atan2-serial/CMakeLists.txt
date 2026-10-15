@@ -1,8 +1,20 @@
-# atan2-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME atan2
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+# Modified: standalone serial host build; source integer modulo policy explicit.
+cmake_minimum_required(VERSION 3.10)
+project(atan2_serial LANGUAGES CXX)
+add_library(kernels OBJECT main.cpp)
+target_compile_definitions(kernels PRIVATE ATAN2_KERNEL_ONLY)
+target_compile_options(kernels PRIVATE -fwrapv -fno-tree-vectorize -fno-tree-slp-vectorize)
+target_compile_features(kernels PRIVATE cxx_std_17)
+add_executable(main main.cpp $<TARGET_OBJECTS:kernels>)
+target_compile_definitions(main PRIVATE ATAN2_DRIVER_ONLY)
+target_compile_options(main PRIVATE -fwrapv -fno-tree-vectorize -fno-tree-slp-vectorize)
+target_compile_features(main PRIVATE cxx_std_17)
+add_library(source_control OBJECT ../atan2-omp/main.cpp)
+target_compile_features(source_control PRIVATE cxx_std_17)
+target_compile_definitions(source_control PRIVATE main=source_unused_main compute_f=source_compute_f compute_i=source_compute_i compute_s=source_compute_s reference_f=source_reference_f reference_i=source_reference_i reference_s=source_reference_s)
+target_compile_options(source_control PRIVATE -Wno-unknown-pragmas -fwrapv -fno-tree-vectorize -fno-tree-slp-vectorize)
+add_executable(accuracy check/accuracy.cpp $<TARGET_OBJECTS:source_control>)
+target_compile_features(accuracy PRIVATE cxx_std_17)
+target_compile_options(accuracy PRIVATE -fwrapv -fno-tree-vectorize -fno-tree-slp-vectorize)
+enable_testing()
+add_test(NAME angle_math COMMAND accuracy --fixtures)

@@ -1,3 +1,5 @@
+// Modified host integration: separate kernel TU, guards and outside-timing
+// optional evidence; original approximations/rounding/order retained verbatim.
 /*
  * approximate atan2 evaluations
  *
@@ -28,6 +30,10 @@ end;
 #include <cmath>
 #include <limits>
 #include <chrono>
+#include <cstdlib>
+#include "kernels.h"
+
+#ifndef ATAN2_DRIVER_ONLY
 
 // float
 
@@ -364,14 +370,27 @@ void reference_i (const int n,
   }
 }
 
+#endif // ATAN2_DRIVER_ONLY
+
+#ifndef ATAN2_KERNEL_ONLY
+#include "state_io.h"
+#include <cerrno>
+#include <climits>
+static int positive(const char *s) {
+  if(!*s)return 0;
+  for(const char *p=s;*p;++p)if(*p<'0'||*p>'9')return 0;
+  errno=0;char *end;long n=strtol(s,&end,10);
+  return errno||*end||n<1||n>INT_MAX?0:(int)n;
+}
 int main(int argc, char* argv[])
 {
   if (argc != 3) {
     printf("Usage: %s <number of coordinates> <repeat>\n", argv[0]);
     return 1;
   }
-  const int n = atoi(argv[1]);
-  const int repeat = atoi(argv[2]);
+  const int n = positive(argv[1]);
+  const int repeat = positive(argv[2]);
+  if(!n||!repeat)return 1;
   const size_t input_bytes = sizeof(float) * n;
   const size_t output_float_bytes = sizeof(float) * n;
   const size_t output_int_bytes = sizeof(int) * n;
@@ -388,6 +407,10 @@ int main(int argc, char* argv[])
   float *rf = (float*) malloc (output_float_bytes);
     int *ri = (int*) malloc (output_int_bytes);
   short *rs = (short*) malloc (output_short_bytes);
+  if(!x||!y||!hf||!hi||!hs||!rf||!ri||!rs) {
+    fprintf(stderr,"Allocation failed\n");
+    free(x);free(y);free(hf);free(hi);free(hs);free(rf);free(ri);free(rs);return 1;
+  }
 
   srand(123);
   for (int i = 0; i < n; i++) {
@@ -459,6 +482,12 @@ int main(int argc, char* argv[])
     printf("RMSE: %f\n", sqrtf(error / n));
   }
 
+  bool evidence_ok=atan2_save(n,repeat,x,y,hf,hi,hs,rf,ri,rs);
+  // Exact native source predicates are unchanged above; reject nonfinite
+  // results explicitly instead of letting NaN compare as a false success.
+  bool valid=true;
+  for(int i=0;i<n;++i)
+    if(!std::isfinite(hf[i])||!std::isfinite(rf[i])||fabsf(rf[i]-hf[i])>1e-3f||ri[i]!=hi[i]||rs[i]!=hs[i])valid=false;
   free(x);
   free(y);
   free(hf);
@@ -467,5 +496,6 @@ int main(int argc, char* argv[])
   free(rf);
   free(ri);
   free(rs);
-  return 0;
+  return valid&&evidence_ok?0:1;
 }
+#endif // ATAN2_KERNEL_ONLY
