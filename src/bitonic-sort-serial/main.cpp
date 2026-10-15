@@ -39,6 +39,9 @@
 #include <chrono>
 #include <iostream>
 #include <limits>
+#include "kernel.h"
+#include "reference.h"
+#include "state_io.h"
 
 void ParallelBitonicSort(int input[], int n) {
 
@@ -49,98 +52,11 @@ void ParallelBitonicSort(int input[], int n) {
   {
     auto start = std::chrono::steady_clock::now();
 
-    for (int step = 0; step < n; step++) {
-      // for each step s, stage goes s, s-1, ..., 0
-      for (int stage = step; stage >= 0; stage--) {
-        // In each state, construct a number (num_seq) of bitonic sequences of
-        // size seq_len (2, 4, ...) num_seq stores the number of bitonic sequences
-        // at each stage. seq_len stores the length of the bitonic sequence at
-        // each stage.
-        int seq_len = pow(2, stage + 1);
-        // Constant used in the kernel: 2**(step-stage).
-        int two_power = 1 << (step - stage);
-
-        // Offload the work to kernel.
-        for (int i = 0; i < size; i++) {
-          // Assign the bitonic sequence number.
-          int seq_num = i / seq_len;
-
-          // Variable used to identified the swapped element.
-          int swapped_ele = -1;
-
-          // Because the elements in the first half in the bitonic
-          // sequence may swap with elements in the second half,
-          // only the first half of elements in each sequence is
-          // required (seq_len/2).
-          int h_len = seq_len / 2;
-
-          if (i < (seq_len * seq_num) + h_len) swapped_ele = i + h_len;
-
-          // Check whether increasing or decreasing order.
-          int odd = seq_num / two_power;
-
-          // Boolean variable used to determine "increasing" or
-          // "decreasing" order.
-          bool increasing = ((odd % 2) == 0);
-
-          // Swap the elements in the bitonic sequence if needed
-          if (swapped_ele != -1) {
-            if (((input[i] > input[swapped_ele]) && increasing) ||
-                ((input[i] < input[swapped_ele]) && !increasing)) {
-              int temp = input[i];
-              input[i] = input[swapped_ele];
-              input[swapped_ele] = temp;
-            }
-          }
-        }
-      }  // end stage
-    } // end step
+    bitonic_network(input,n,size); // end step
 
     auto end = std::chrono::steady_clock::now();
     auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     printf("Total kernel execution time: %f (ms)\n", time * 1e-6f);
-  }
-}
-
-// Loop over the bitonic sequences at each stage in serial.
-void SwapElements(int step, int stage, int num_sequence, int seq_len,
-                  int *array) {
-  for (int seq_num = 0; seq_num < num_sequence; seq_num++) {
-    int odd = seq_num / (pow(2, (step - stage)));
-    bool increasing = ((odd % 2) == 0);
-
-    int h_len = seq_len / 2;
-
-    // For all elements in a bitonic sequence, swap them if needed
-    for (int i = seq_num * seq_len; i < seq_num * seq_len + h_len; i++) {
-      int swapped_ele = i + h_len;
-
-      if (((array[i] > array[swapped_ele]) && increasing) ||
-          ((array[i] < array[swapped_ele]) && !increasing)) {
-        int temp = array[i];
-        array[i] = array[swapped_ele];
-        array[swapped_ele] = temp;
-      }
-    }  // end for all elements in a sequence
-  }    // end all sequences
-}
-
-// Function sorts an array in serial using bitonic sort algorithm. The size of
-// the array is indicated by the exponent n: the array size is 2 ** n.
-inline void BitonicSort(int a[], int n) {
-  // n: the exponent indicating the array size = 2 ** n.
-
-  // step from 0, 1, 2, ...., n-1
-  for (int step = 0; step < n; step++) {
-    // for each step s, stage goes s, s-1,..., 0
-    for (int stage = step; stage >= 0; stage--) {
-      // Sequences (same size) are formed at each stage.
-      int num_sequence = pow(2, (n - stage - 1));
-      // The length of the sequences (2, 4, ...).
-      int sequence_len = pow(2, stage + 1);
-
-      SwapElements(step, stage, num_sequence, sequence_len, a);
-    }
   }
 }
 
@@ -166,8 +82,11 @@ int main(int argc, char *argv[]) {
   int exp_max = log2(std::numeric_limits<int>::max());
 
   // Read parameters.
+  if(argc!=3){Usage(argv[0],exp_max);return -1;}
   try {
-    n = std::stoi(argv[1]);
+    std::size_t consumed=0;
+    n = std::stoi(argv[1],&consumed);
+    if(consumed!=strlen(argv[1])){Usage(argv[0],exp_max);return -1;}
 
     // Verify the boundary of acceptance.
     if (n < 0 || n >= exp_max) {
@@ -175,7 +94,8 @@ int main(int argc, char *argv[]) {
       return -1;
     }
 
-    seed = std::stoi(argv[2]);
+    consumed=0;seed=std::stoi(argv[2],&consumed);
+    if(consumed!=strlen(argv[2])){Usage(argv[0],exp_max);return -1;}
     size = pow(2, n);
   } catch (...) {
     Usage(argv[0], exp_max);
@@ -191,6 +111,7 @@ int main(int argc, char *argv[]) {
 
   // Memory allocated to store gpu results
   int *data_gpu = (int *)malloc(size_bytes);
+  if(!data_cpu||!data_gpu){std::cerr<<"Bitonic allocation failed\n";free(data_cpu);free(data_gpu);return 1;}
 
   // Initialize the array randomly using a seed.
   srand(seed);
@@ -199,11 +120,16 @@ int main(int argc, char *argv[]) {
     data_gpu[i] = data_cpu[i] = rand() % 1000;
   }
 
+  if(memcmp(data_cpu,data_gpu,size_bytes)||!bitonic_state(data_gpu,n,seed,0)){
+    free(data_cpu);free(data_gpu);return 1;
+  }
   std::cout << "Bitonic sort (parallel)..\n";
   ParallelBitonicSort(data_gpu, n);
+  if(!bitonic_state(data_gpu,n,seed,1)){free(data_cpu);free(data_gpu);return 1;}
 
   std::cout << "Bitonic sort (serial)..\n";
   BitonicSort(data_cpu, n);
+  if(!bitonic_state(data_cpu,n,seed,2)){free(data_cpu);free(data_gpu);return 1;}
 
   // Verify
   int unequal = memcmp(data_gpu, data_cpu, size_bytes);
@@ -213,5 +139,5 @@ int main(int argc, char *argv[]) {
   free(data_cpu);
   free(data_gpu);
 
-  return 0;
+  return unequal ? 1 : 0;
 }

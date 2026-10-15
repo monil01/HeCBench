@@ -8,8 +8,8 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernel.cpp
+obj     = main.o kernel.o
 
 CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall 
 
@@ -25,11 +25,19 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp kernel.h reference.h state_io.h Makefile
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj) accuracy
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 25 2
+
+accuracy: accuracy.cpp kernel.cpp kernel.h reference.h
+	$(CC) $(CFLAGS) accuracy.cpp kernel.cpp -o $@
+
+check: accuracy
+	./accuracy
+
+.PHONY: run clean check
