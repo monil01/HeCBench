@@ -1,32 +1,26 @@
-CC        = g++
-OPTIMIZE  = yes
-DEBUG     = no
-MAX_GPU   = 4
-LAUNCHER  =
-
-program = main
-source  = main.cpp
-obj     = main.o
-
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -DMAX_GPU_COUNT=$(MAX_GPU)
-
-ifeq ($(DEBUG),yes)
-  CFLAGS += -g
-endif
+CXX ?= g++
+LAUNCHER ?=
+MAX_GPU ?= 8
+OPTIMIZE ?= yes
+DEBUG ?= no
+CXXFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -Wextra -DMAX_GPU_COUNT=$(MAX_GPU) -ffp-contract=off -fno-lto -fno-tree-vectorize -fno-tree-slp-vectorize
 ifeq ($(OPTIMIZE),yes)
-  CFLAGS += -O3
+CXXFLAGS += -O3
 endif
-
-LDFLAGS := -lm
-
-$(program): $(obj)
-	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
-
-%.o: %.cpp
-	$(CC) $(CFLAGS) -c $< -o $@
-
+ifeq ($(DEBUG),yes)
+CXXFLAGS += -g
+endif
+.PHONY: all run check clean
+all: main accuracy
+main: main.o kernel.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+accuracy: accuracy.o kernel.o source_cpu.o
+	$(CXX) $(CXXFLAGS) $^ -o $@
+%.o: %.cpp functions.h
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+run: main
+	$(LAUNCHER) ./main 1000
+check: accuracy
+	./accuracy
 clean:
-	rm -rf $(program) $(obj)
-
-run: $(program)
-	$(LAUNCHER) ./$(program) 10
+	rm -f main accuracy main.o kernel.o source_cpu.o accuracy.o
