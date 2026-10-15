@@ -1,3 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 project(channelSum_serial LANGUAGES CXX)
-add_executable(main main.cpp)
+add_executable(main main.cpp kernels.cpp reference.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -Wall -Wextra -fno-tree-vectorize -fno-tree-slp-vectorize -fno-lto)
+set_property(TARGET main PROPERTY INTERPROCEDURAL_OPTIMIZATION FALSE)
+target_link_libraries(main PRIVATE -fno-lto)
