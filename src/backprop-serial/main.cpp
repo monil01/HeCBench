@@ -1,174 +1,68 @@
-#include "omp_serial_stub.h"
-// includes, system
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include <chrono>
 #include "backprop.h"
+#include "kernels.h"
+#include "training.h"
 #include "reference.h"
+#include "state_io.h"
 
-unsigned int num_threads = 0;
-unsigned int num_blocks = 0;
-
-////////////////////////////////////////////////////////////////////////////////
-// Program main
-////////////////////////////////////////////////////////////////////////////////
-int main( int argc, char** argv)
-{
-  setup(argc, argv);
-  return 0;
-}
-
-int bpnn_train_kernel(BPNN *net, float *eo, float *eh)
-{
-  int in, hid, out;
-  float out_err, hid_err;
-
-  in = net->input_n;
-  hid = net->hidden_n;
-  out = net->output_n;
-
-  float *input_weights_one_dim;
-  float *input_weights_one_dim_r;
-  float *input_weights_prev_one_dim;
-  float * partial_sum;
-  float sum;
-  unsigned int num_blocks = in / BLOCK_SIZE;
-
-  input_weights_one_dim = (float *) malloc((in + 1)* (hid + 1) * sizeof(float));
-  input_weights_one_dim_r = (float *) malloc((in + 1)* (hid + 1) * sizeof(float));
-  input_weights_prev_one_dim = (float *) malloc((in + 1)* (hid + 1) * sizeof(float));
-  partial_sum = (float *) malloc(num_blocks * WIDTH * sizeof(float));
-
-
-  // this preprocessing stage is temporarily added to correct the bug of wrong memcopy using two-dimensional net->inputweights
-  // todo: fix mem allocation
-  int m = 0;
-  for (int k = 0; k <= in; k++) {
-    for (int j = 0; j <= hid; j++) {
-      input_weights_one_dim[m] = net->input_weights[k][j];
-      input_weights_one_dim_r[m] = net->input_weights[k][j];
-      input_weights_prev_one_dim[m] = net-> input_prev_weights[k][j];
-      m++;
-    }
-  }
-
-  printf("Performing device offload\n");
-
-  auto start = std::chrono::steady_clock::now();
-
-  float* input = net->input_units;
-  float* input_weights = input_weights_one_dim;
-  float* input_prev_weights = input_weights_prev_one_dim;
-  float* hidden_delta = net->hidden_delta;
-
-  {
-    {
-      float input_node[HEIGHT];
-      float weight_matrix [HEIGHT * WIDTH];
-      {
-        int by = omp_get_team_num();
-        int tx = omp_get_thread_num() % BLOCK_SIZE;
-        int ty = omp_get_thread_num() / BLOCK_SIZE;
-
-        int index = ( hid + 1 ) * HEIGHT * by + ( hid + 1 ) * ty + tx + 1 + ( hid + 1 ) ;
-
-        int index_in = HEIGHT * by + ty + 1;
-
-        if ( tx == 0 )
-          input_node[ty] = input[index_in] ;
-
-        weight_matrix[ty * WIDTH + tx] =  input_weights[index];
-
-        weight_matrix[ty * WIDTH + tx]= weight_matrix[ty * WIDTH + tx] * input_node[ty];
-
-        for ( int i = 1 ; i <= HEIGHT ; i=i*2){
-          int power_two = i;
-
-          if( ty % power_two == 0 )
-          weight_matrix[ty * WIDTH + tx]= weight_matrix[ty * WIDTH + tx] + weight_matrix[(ty + power_two/2)* WIDTH + tx];
-
-
-        }
-
-        input_weights[index] =  weight_matrix[ty * WIDTH + tx];
-
-
-        if ( tx == 0 ) {
-          partial_sum[by * hid + ty] = weight_matrix[tx* WIDTH + ty];
-        }
-      }
-    }
-
-        for (int j = 1; j <= hid; j++) {
-          sum = 0.0;
-          for (int k = 0; k < num_blocks; k++) {
-            sum += partial_sum[k * hid + j-1] ;
-          }
-    #ifdef DEBUG
-          printf("j=%d sum=%f\n", j,sum);
-    #endif
-          sum += net->input_weights[0][j];
-          net-> hidden_units[j] = float(1.0 / (1.0 + exp(-sum)));
-        }
-
-        bpnn_layerforward(net->hidden_units, net->output_units, net->hidden_weights, hid, out);
-        bpnn_output_error(net->output_delta, net->target, net->output_units, out, &out_err);
-        bpnn_hidden_error(net->hidden_delta, hid, net->output_delta, out, net->hidden_weights, net->hidden_units, &hid_err);
-        bpnn_adjust_weights(net->output_delta, out, net->hidden_units, hid, net->hidden_weights, net->hidden_prev_weights);
-
-        // input_weights has been written in the first kernel, so it needs to be restored.
-
-    {
-      {
-        int by = omp_get_team_num();
-        int tx = omp_get_thread_num() % BLOCK_SIZE;
-        int ty = omp_get_thread_num() / BLOCK_SIZE;
-
-        int index =  ( hid + 1 ) * HEIGHT * by + ( hid + 1 ) * ty + tx + 1 + ( hid + 1 ) ;
-        int index_y = HEIGHT * by + ty + 1;
-        int index_x = tx + 1;
-
-        input_weights[index] += ((ETA * hidden_delta[index_x] * input[index_y]) + (MOMENTUM * input_prev_weights[index]));
-        input_prev_weights[index] = ((ETA * hidden_delta[index_x] * input[index_y]) + (MOMENTUM * input_prev_weights[index]));
-
-
-        if (ty == 0 && by ==0){
-          input_weights[index_x] += ((ETA * hidden_delta[index_x]) + (MOMENTUM * input_prev_weights[index_x]));
-          input_prev_weights[index_x] = ((ETA * hidden_delta[index_x]) + (MOMENTUM * input_prev_weights[index_x]));
-        }
-      }
-    }
-  }
-  auto end = std::chrono::steady_clock::now();
-  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  printf("Device offloading time = %lf(s)\n", time * 1e-9);
-
-  reference (in, hid, out, net,
-             input_weights_one_dim_r,
-             input_weights_prev_one_dim,
-             partial_sum);
-
-  bool ok = true;
-  for (int i = 0; i < (in+1)*(hid+1); i++) {
-    if (fabsf(input_weights_one_dim[i] - input_weights_one_dim_r[i]) >= 1e-3f) {
-      ok = false;
-      break;
-    }
-  }
-  printf("%s\n", ok ? "PASS" : "FAIL");
-
-#ifdef OUTPUT
-  for (int i = 0; i < (in+1); i++)
-    printf("i=%d input_units=%f\n", i, net->input_units[i]);
-  for (int i = 0; i < (in+1)*(hid+1); i++)
-    printf("i=%d input_weights=%f\n", i,input_weights_one_dim[i]);
+unsigned int num_threads=0,num_blocks=0;
+#ifndef BP_NO_MAIN
+int main(int argc,char **argv) {return setup(argc,argv);}
 #endif
-  free(input_weights_prev_one_dim);
-  free(partial_sum);
-  free(input_weights_one_dim);
-  free(input_weights_one_dim_r);
 
-  return 0;
+int bpnn_train_kernel(BPNN *net,float *eo,float *eh) {
+  const int in=net->input_n,hid=net->hidden_n,out=net->output_n;
+  if(in<=0 || in%BLOCK_SIZE || hid!=16 || out!=1) {
+    fprintf(stderr,"Source kernel requires positive multiple16 input and16/1 hidden/output\n");
+    return 1;
+  }
+  const unsigned num_blocks=in/BLOCK_SIZE;
+  size_t count=(size_t)(in+1)*(hid+1),bytes=count*sizeof(float);
+  float *input_weights_one_dim=(float*)malloc(bytes);
+  float *input_weights_one_dim_r=(float*)malloc(bytes);
+  float *input_weights_prev_one_dim=(float*)malloc(bytes);
+  float *partial_sum=(float*)calloc((size_t)num_blocks*WIDTH,sizeof(float));
+  if(!input_weights_one_dim || !input_weights_one_dim_r || !input_weights_prev_one_dim || !partial_sum) {
+    fprintf(stderr,"Training allocation failed\n");exit(1);
+  }
+  int m=0;
+  for(int k=0;k<=in;++k) for(int j=0;j<=hid;++j) {
+    input_weights_one_dim[m]=net->input_weights[k][j];
+    input_weights_one_dim_r[m]=net->input_weights[k][j];
+    input_weights_prev_one_dim[m]=net->input_prev_weights[k][j]; ++m;
+  }
+  FILE *snapshot=state_open(net);
+  bool saved=state_record(snapshot,0,net,input_weights_one_dim,input_weights_prev_one_dim,partial_sum,0,0);
+  printf("Performing device offload\n");
+  auto start=std::chrono::steady_clock::now();
+  float out_err,hid_err;
+  float *device_old=production_train(net,input_weights_one_dim,input_weights_prev_one_dim,partial_sum,&out_err,&hid_err);
+  auto end=std::chrono::steady_clock::now();
+  auto time=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+  printf("Device offloading time = %lf(s)\n",time*1e-9);
+  if(eo) *eo=out_err;
+  if(eh) *eh=hid_err;
+  // Keep only observable momentum storage alive until its post-timing snapshot.
+  saved=state_record(snapshot,1,net,input_weights_one_dim,device_old,partial_sum,out_err,hid_err) && saved;
+  free(device_old);
+  float ref_eo,ref_eh;
+  reference(in,hid,out,net,input_weights_one_dim_r,input_weights_prev_one_dim,partial_sum,&ref_eo,&ref_eh);
+  saved=state_record(snapshot,2,net,input_weights_one_dim_r,input_weights_prev_one_dim,partial_sum,ref_eo,ref_eh) && saved;
+  saved=state_close(snapshot) && saved;
+  bool ok=saved;
+  for(size_t i=0;i<count;++i)
+    if(!isfinite(input_weights_one_dim[i]) || !isfinite(input_weights_one_dim_r[i]) ||
+       fabsf(input_weights_one_dim[i]-input_weights_one_dim_r[i])>=1e-3f) ok=false;
+  printf("%s\n",ok?"PASS":"FAIL");
+#ifdef OUTPUT
+  for(int i=0;i<in+1;++i) printf("i=%d input_units=%f\n",i,net->input_units[i]);
+  for(size_t i=0;i<count;++i) printf("i=%zu input_weights=%f\n",i,input_weights_one_dim[i]);
+#endif
+  free(input_weights_prev_one_dim); free(partial_sum);
+  free(input_weights_one_dim); free(input_weights_one_dim_r);
+  return ok?0:1;
 }

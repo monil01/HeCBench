@@ -1,15 +1,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <errno.h>
+#include <limits.h>
 #include "backprop.h"
 //#include "omp.h"
 
-extern char *strcpy();
-extern void exit();
 
 int layer_size = 0;
 
-void backprop_face()
+int backprop_face()
 {
   BPNN *net;
   float out_err, hid_err;
@@ -19,12 +19,13 @@ void backprop_face()
   load(net);
   //entering the training kernel, only one iteration
   printf("Starting training kernel\n");
-  bpnn_train_kernel(net, &out_err, &hid_err);
+  int status=bpnn_train_kernel(net, &out_err, &hid_err);
   bpnn_free(net);
   printf("\nFinish the training for one iteration\n");
+  return status;
 }
 
-void setup(int argc, char **argv)
+int setup(int argc, char **argv)
 {
   int seed;
 
@@ -32,7 +33,15 @@ void setup(int argc, char **argv)
     fprintf(stderr, "Usage: %s <number of input nodes>\n", argv[0]);
     exit(-1);
   }
-  layer_size = atoi(argv[1]);
+  errno=0;
+  char *end;
+  long parsed=strtol(argv[1],&end,10);
+  if(errno || !*argv[1] || *end || parsed<=0 || parsed>(INT_MAX/17)-1 ||
+     ((unsigned long long)parsed+1)*17*sizeof(float)>UINT_MAX) {
+    fprintf(stderr,"Invalid/overflowing positive input size\n");
+    return 1;
+  }
+  layer_size=(int)parsed;
   if (layer_size%16!=0){
     fprintf(stderr, "The number of input nodes must be divided by 16\n");
     exit(-1);
@@ -40,5 +49,5 @@ void setup(int argc, char **argv)
 
   seed = 7;   
   bpnn_initialize(seed);
-  backprop_face();
+  return backprop_face();
 }
