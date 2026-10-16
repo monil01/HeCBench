@@ -1,9 +1,10 @@
 CC = gcc
 program = main
 CFLAGS := -Wall -O3
+CFLAGS += -fno-lto
 
-$(program): main.c
-	$(CC) $(CFLAGS) main.c -o $(program)
+$(program): main.c kernel.c hamming.h
+	$(CC) $(CFLAGS) main.c kernel.c -o $(program)
 
 clean:
 	rm -rf $(program)
@@ -11,8 +12,8 @@ clean:
 run: $(program)
 	./$(program) 10000
 
-accuracy: accuracy.c main.c
-	$(CC) $(CFLAGS) accuracy.c -o $@
+accuracy: accuracy.c main.c kernel.c hamming.h
+	$(CC) $(CFLAGS) accuracy.c kernel.c -o $@
 
 check: accuracy
 	./accuracy

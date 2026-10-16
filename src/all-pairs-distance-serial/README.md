@@ -18,3 +18,18 @@ compiled loop backedges confirm repeats were retained. Compiler vectorization
 is allowed; there are no authored SIMD intrinsics, threads or GPU dependencies.
 
 Source CUDA/OMP equations/contracts audited read-only; no GPU execution claim.
+
+Optional `ALL_PAIRS_CAPTURE=new-file` saves every actual byte/int input, the
+full original CPU matrix, and each of the three final kernel matrices with
+physical call counts. It uses exclusive creation and propagates I/O failures;
+all capture I/O is outside kernel timing. Defaults and all repetitions remain
+unchanged. The original scalar Hamming body is now a separate non-LTO C
+translation unit, with an observable call counter; no repeated result is reused.
+
+`./accuracy --capture new-file` independently reconstructs the complete seed2
+glibc stream in attribute-major draw order. For every row pair it derives exact
+Hamming distance from three category bitsets and integer intersection counts,
+without the production attribute-mismatch loop. Every captured CPU and variant
+output is compared exactly to that mathematics and the original int-input CPU
+formula. This is actual-input coverage, separate from the controlled fixtures;
+reduced repetition receipts are not claims that the full standard was rerun.

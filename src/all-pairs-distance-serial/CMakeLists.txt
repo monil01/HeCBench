@@ -1,3 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(all-pairs-distance_serial LANGUAGES C)
-add_executable(all-pairs-distance-serial main.c)
+add_executable(all-pairs-distance-serial main.c kernel.c)
+add_executable(all-pairs-distance-accuracy accuracy.c kernel.c)
+set_property(TARGET all-pairs-distance-serial all-pairs-distance-accuracy PROPERTY INTERPROCEDURAL_OPTIMIZATION FALSE)
+enable_testing()
+add_test(NAME all-pairs-distance-fixtures COMMAND all-pairs-distance-accuracy)
