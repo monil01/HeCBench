@@ -15,6 +15,7 @@
  ********************************************************************/
 
 #include "scan.h"
+#include "capture.h"
 #include <chrono>
 #include <cerrno>
 #include <climits>
@@ -51,6 +52,7 @@ int main(int argc,char **argv) {
              <<std::chrono::duration<double,std::micro>(stop-start).count()/repeats<<" (us)\n";
     for(unsigned i=1;i<length;++i) reference[i]=input[i-1]+reference[i-1];
     bool ok=compare<float>(buffers.output[0].data(),reference.data(),length,.001f);
+    scan_capture(input.data(),reference.data(),length,repeats,buffers);
     std::cout<<(ok?"PASS":"FAIL")<<std::endl;
     return ok?0:1;
   } catch(const std::exception &e) {

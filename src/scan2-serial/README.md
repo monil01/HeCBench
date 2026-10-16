@@ -36,3 +36,16 @@ Original AMD redistribution notices remain in main.cpp/scan.h (legacy
 Windows-1252 notice bytes normalized to UTF-8). GPU execution is unavailable:
 validation is a read-only original OMP/CUDA source audit and independent
 host numerical verification, not a measured GPU match.
+
+Optional `SCAN2_CAPTURE=new-file` saves the genuine rounded input, original
+left-fold CPU reference, every final hierarchy output and block-sum field,
+and the entire top scan after timing. Exclusive creation and write/close
+failures are checked. No production tree or original input/defaults change.
+
+`./accuracy --capture new-file` checks all saved values with the independent
+descending FP32 operation oracle, and every final prefix with an exact-wide
+positive-sum error bound. It independently reconstructs every seed123 glibc
+draw and integer IEEE rounding projection, and checks the original strict
+0.001 native comparator. `./accuracy --small` and standalone CTest run only
+bounded fixtures; default `make check` still includes the original full length.
+Reduced-repeat receipts do not imply another full-standard execution.
