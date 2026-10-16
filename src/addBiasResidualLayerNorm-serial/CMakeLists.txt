@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.10)
+project(addBiasResidualLayerNorm_serial LANGUAGES C CXX)
+add_executable(main main.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+add_executable(residual-layernorm-accuracy accuracy.cpp)
+target_compile_features(residual-layernorm-accuracy PRIVATE cxx_std_17)
