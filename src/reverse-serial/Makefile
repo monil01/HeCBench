@@ -4,10 +4,10 @@ DEBUG     ?= no
 LAUNCHER  ?=
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernel.cpp
+obj     = main.o kernel.o
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -fno-lto
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
