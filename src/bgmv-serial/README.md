@@ -67,6 +67,16 @@ uncaptured supported workloads still execute. No duplicate captures are needed.
 ./accuracy --validate /absolute/path/to/actual-standard-case.bin
 ```
 
+For the 30-second reduced-input campaign, `--validate-reduced FILE` accepts
+source-valid positive dimensions/repetitions while retaining the same exact
+source replay, independent dot/rounding bounds, RNG checks and strict native
+warmup threshold. `--validate` still requires the original full dimensions
+and200repetitions. Reduced checks derive the complete six-block physical-frame
+count from the recorded repeat; they never drop frames or widen tolerances.
+For example, capture `--op bgmv_shrink --tokens 5 --hidden 17 --rank 3
+--loras 4 --repeat 2` into a new `BGMV_CAPTURE` file, then use the reduced
+validator. Both operations and both shrink flag spellings should be covered.
+
 Full validation checks every captured original FP32 oracle bit, separately
 replays quantized source worker/update arithmetic against every actual output
 state, and independently derives long-double quantized and ideal unquantized

@@ -341,11 +341,15 @@ static void preflight() {
 }
 
 static void read_exact(FILE *f,void *p,size_t n) {require(fread(p,1,n,f)==n,"capture truncated");}
-static void validate(const char *path) {
+static void validate(const char *path, bool standard) {
     FILE *file=fopen(path,"rb");require(file,"capture open");uint64_t h[14];read_exact(file,h,sizeof(h));
     require(h[0]==0x42474d5643415031ULL && h[1]==1 && h[2]<=1,"capture magic/version/op");
-    require((h[3]==1||h[3]==512)&&h[4]==4096&&h[5]==16&&h[6]==4&&h[7]==200&&h[8]==0&&h[9]<=1,
-            "full original shape/precision/reps/overwrite");
+    require(h[3]>0&&h[4]>0&&h[5]>0&&h[6]>0&&h[7]>0&&h[7]<=INT_MAX&&h[8]==0&&h[9]<=1&&
+            h[4]<=INT_MAX&&h[5]<=INT_MAX&&h[6]<=INT_MAX&&h[3]<=uint64_t(INT_MAX)/h[4]&&
+            h[3]<=uint64_t(INT_MAX)/h[5]&&h[4]<=uint64_t(INT_MAX)/h[5]&&
+            h[6]<=uint64_t(INT_MAX)/(h[4]*h[5]), "safe source dimensions/reps/overwrite");
+    if(standard) require((h[3]==1||h[3]==512)&&h[4]==4096&&h[5]==16&&h[6]==4&&h[7]==200,
+                         "full original shape/precision/reps");
     Fields f;f.shrink=!h[2];strcpy(f.c.op,f.shrink?"bgmv_shrink":"bgmv_expand");
     f.c.num_tokens=int(h[3]);f.c.hidden_size=int(h[4]);f.c.lora_rank=int(h[5]);f.c.num_loras=int(h[6]);
     f.c.repeat=int(h[7]);f.c.add_to_output=bool(h[8]);f.c.vectorize=bool(h[9]);
@@ -366,7 +370,7 @@ static void validate(const char *path) {
         for(size_t i=0;i<n;++i)source[b][i]=source_dot(f,i,blocks[b]);}
     uint64_t frame_count=0;
     for(int phase=0;phase<2;++phase) for(int b=0;b<6;++b) {
-        int reps=phase?200:1;
+        int reps=phase?f.c.repeat:1;
         for(int rep=0;rep<reps;++rep) {
             uint64_t record[6];read_exact(file,record,sizeof(record));++frame_count;
             bool encoded=!f.shrink&&phase;
@@ -394,12 +398,12 @@ static void validate(const char *path) {
         }
     }
     uint64_t footer[3];read_exact(file,footer,sizeof(footer));
-    require(footer[0]==1206&&footer[1]==1&&footer[2]==0x454e4442474d5631ULL&&fgetc(file)==EOF,
+    require(footer[0]==6*(h[7]+1)&&footer[0]==frame_count&&footer[1]==1&&footer[2]==0x454e4442474d5631ULL&&fgetc(file)==EOF,
             "all physical calls/native footer/exact EOF");fclose(file);
-    printf("full_accuracy PASS file=%s physical_calls=%llu actual_fields=%llu source_quantized_bits=exact "
+    printf("%s_accuracy PASS file=%s physical_calls=%llu actual_fields=%llu source_quantized_bits=exact "
            "original_FP32_oracle_bits=exact RNG_fields=%llu quantized_math_fields=%llu checks=%llu "
            "max_quantized_error=%.12Lg max_ideal_error=%.12Lg max_IEEE_bound_ratio=%.9Lg "
-           "native_warmup_threshold=0.1 no_measured_GPU\n",path,(unsigned long long)frame_count,
+           "native_warmup_threshold=0.1 no_measured_GPU\n",standard?"full":"reduced",path,(unsigned long long)frame_count,
            (unsigned long long)actual_fields,(unsigned long long)rng_fields,(unsigned long long)quant_fields,
            (unsigned long long)checks,max_quant_error,max_ideal_error,max_ratio);
 }
@@ -408,8 +412,9 @@ int main(int argc,char **argv) {
         require(fegetround()==FE_TONEAREST,"source FE_TONEAREST context");
         if(argc==2&&!strcmp(argv[1],"--fixtures"))fixtures();
         else if(argc==2&&!strcmp(argv[1],"--preflight"))preflight();
-        else if(argc==3&&!strcmp(argv[1],"--validate"))validate(argv[2]);
-        else {fprintf(stderr,"Usage: %s --fixtures | --preflight | --validate ACTUAL_CAPTURE\n",argv[0]);return 1;}
+        else if(argc==3&&!strcmp(argv[1],"--validate"))validate(argv[2],true);
+        else if(argc==3&&!strcmp(argv[1],"--validate-reduced"))validate(argv[2],false);
+        else {fprintf(stderr,"Usage: %s --fixtures | --preflight | --validate ACTUAL_CAPTURE | --validate-reduced ACTUAL_CAPTURE\n",argv[0]);return 1;}
         return 0;
     } catch(const std::exception &e) {
         fprintf(stderr,"accuracy FAIL %s checks=%llu\n",e.what(),(unsigned long long)checks);return 3;
