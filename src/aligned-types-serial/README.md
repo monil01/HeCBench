@@ -47,7 +47,8 @@ zero counts, aliasing, arbitrary bit patterns and block-edge counts.
 make
 make check
 cmake -S . -B build && cmake --build build
-python3 check/run_standard.py
+# Bounded native verification, all 13 families x 1000 copies:
+./main 4096
 ```
 
 `make check` is prerequisite-only: independent positional field/packing math,
@@ -59,7 +60,7 @@ drivers are explicitly labeled and never presented as the original standard.
 The source control is not reused production and the independent oracle does not
 use either typed-copy implementation.
 
-The one-shot foreground standard runner records actual exits and runtime before
+The historical one-shot foreground standard runner records actual exits and runtime before
 running the full original source CPU control, comparing **all 649,998,336 raw
 output bytes**. It then independently checks every payload byte from its
 positional input formula and every incomplete tail, checks all native PASS
@@ -70,15 +71,23 @@ frozen sources during a live run.
 Optional `ALIGNED_TYPES_CAPTURE=/existing/empty/directory` saves whole input and
 13 whole outputs, outside timing, with exclusive creation and checked IO:
 **699,998,208 bytes total** (under 0.7 GB, no sampling or lossy aggregation).
-The raw padded bytes are retained and hashed too. No alternate workload CLI
-was added: unexpected arguments fail explicitly; original no-argument invocation
-is unchanged. Allocation and capture failures are nonzero, never fake PASS.
+The raw padded bytes are retained and hashed too. A reduced verification run
+is available with `./main 4096`: the optional byte count is rounded down to
+a multiple of 256, just as the standard size is. All 13 type families and all
+1000 physical copies per family remain enabled. The default no-argument
+invocation is unchanged. Byte counts below 256, malformed counts and extra
+arguments fail explicitly. Allocation and capture failures are nonzero, never
+fake PASS.
 
 Evidence is private under `.porting-state/porting_logs/aligned-types-serial/`.
-After full completion, a non-launching focused check is:
+The historical full-size freeze belongs to the earlier committed source, not
+to subsequent intentional CLI edits. Do not overwrite that frozen evidence or
+run its over-budget workload under the current 30-second policy. For current
+reduced evidence, create a new capture directory and run:
 
 ```
-python3 check/run_standard.py --verify
+ALIGNED_TYPES_CAPTURE=/path/to/new-directory ./main 4096
+python3 check/validate.py /path/to/new-directory 4096
 ```
 
 No accelerator toolchain/hardware is required: cross-model checking is a

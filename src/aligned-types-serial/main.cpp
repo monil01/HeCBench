@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <chrono>
+#include <cerrno>
+#include <climits>
 
 #include "kernels.h"
 #include "state_io.h"
@@ -150,16 +152,30 @@ unsigned captureFamily = 0;
 
 int main(int argc, char **argv)
 {
-  if (argc != 1) {
-    fprintf(stderr, "Usage: %s (no arguments)\n", argv[0]);
+  int requestedMemory = MEM_SIZE;
+  if (argc != 1 && argc != 2) {
+    fprintf(stderr, "Usage: %s [memory_bytes >= 256]\n", argv[0]);
     return EXIT_FAILURE;
+  }
+  if (argc == 2) {
+    bool digits = argv[1][0] != '\0';
+    for (const char *p = argv[1]; *p; ++p)
+      if (*p < '0' || *p > '9') digits = false;
+    errno = 0;
+    char *end = nullptr;
+    long parsed = strtol(argv[1], &end, 10);
+    if (!digits || errno || *end || parsed < 256 || parsed > INT_MAX) {
+      fprintf(stderr, "memory_bytes must be an integer in [256, %d]\n", INT_MAX);
+      return EXIT_FAILURE;
+    }
+    requestedMemory = static_cast<int>(parsed);
   }
   int i, nTotalFailures = 0;
 
   printf("[%s] - Starting...\n", argv[0]);
 
   printf("Allocating memory...\n");
-  int   MemorySize = (int)(MEM_SIZE) & 0xffffff00; // force multiple of 256 bytes
+  int   MemorySize = requestedMemory & 0xffffff00; // force multiple of 256 bytes
   h_idataCPU = (unsigned char *)malloc(MemorySize);
   unsigned char *d_odata = (unsigned char *)malloc(MemorySize);
   if (!h_idataCPU || !d_odata) {
