@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp kernel.cpp
+obj     = main.o kernel.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../include -fno-lto
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -38,10 +38,10 @@ run: $(program)
 	$(LAUNCHER) ./$(program) 33554432 1000
 
 # Included implementation fragments require the parent translation unit.
-main.o: $(wildcard *.h *.cpp) Makefile
+main.o kernel.o: $(wildcard *.h *.cpp) Makefile
 
-accuracy: accuracy.cpp main.cpp verify.cpp
-	$(CC) $(CFLAGS) accuracy.cpp -o $@
+accuracy: accuracy.cpp main.cpp verify.cpp kernel.cpp source_cpu.cpp split.h
+	$(CC) $(CFLAGS) accuracy.cpp kernel.cpp source_cpu.cpp -o $@
 
 check: accuracy
 	./accuracy

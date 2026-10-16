@@ -16,32 +16,7 @@
 #include <climits>
 #include <chrono>
 #include "verify.cpp"
-
-// Exact integer equivalent of source warp/CTA predicate prefix scans, ranks,
-// bank-strided scatter and gather. Each of the four radix stages remains.
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((noinline))
-#endif
-void split_blocks(unsigned int *out, int n)
-{
-  for (int base = 0; base < n; base += 512) {
-    unsigned int scratch[512];
-    for (unsigned shift = 0; shift < 4; ++shift) {
-      unsigned zeros = 0;
-      for (unsigned j = 0; j < 512; ++j)
-        zeros += !((out[base+j] >> shift) & 1u);
-      unsigned true_prefix = 0;
-      for (unsigned j = 0; j < 512; ++j) {
-        unsigned key = out[base+j];
-        bool predicate = !((key >> shift) & 1u);
-        unsigned rank = predicate ? true_prefix : zeros+j-true_prefix;
-        scratch[rank] = key;
-        true_prefix += predicate;
-      }
-      for (unsigned j = 0; j < 512; ++j) out[base+j] = scratch[j];
-    }
-  }
-}
+#include "split.h"
 
 static int positive(const char *text)
 {
@@ -72,6 +47,18 @@ int main(int argc, char **argv)
   // Original verifier checks blockwise sorted order and every input frequency.
   bool check=verify(out,keys,128,n);
   printf("%s\n",check?"PASS":"FAIL");
+  bool capture_ok=true;
+  if(const char* path=std::getenv("SPLIT_CAPTURE")) {
+    FILE*f=std::fopen(path,"wbx");
+    if(!f)capture_ok=false;
+    else {
+      const std::uint64_t h[8]={0x53504c31,1,unsigned(n),unsigned(repeat),512,4,split_calls(),4};
+      capture_ok=std::fwrite(h,sizeof(h),1,f)==1 &&
+        std::fwrite(keys,4,n,f)==unsigned(n) && std::fwrite(out,4,n,f)==unsigned(n);
+      if(std::fclose(f))capture_ok=false;
+    }
+    if(!capture_ok)std::fprintf(stderr,"SPLIT_CAPTURE exclusive open/write/close failed\n");
+  }
   free(keys); free(out);
-  return 0; // Preserve original valid-input verification failure status.
+  return capture_ok?0:2; // Preserve original valid-input verification failure status.
 }
