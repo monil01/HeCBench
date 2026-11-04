@@ -35,4 +35,4 @@ clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) ../data/cfd/fvcorr.domn.097K
+	$(LAUNCHER) ./$(program) data/fvcorr.domn.097K

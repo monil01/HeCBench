@@ -2,8 +2,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <random>
 #include <vector>
+#include "philox.hpp"
 
 template <int VEC>
 static void fused_dropout_cpu(const std::vector<float>& input,
@@ -13,14 +13,26 @@ static void fused_dropout_cpu(const std::vector<float>& input,
                               uint64_t seed,
                               uint64_t offset) {
   const float scale = 1.0f / p;
-  std::mt19937_64 rng(seed + offset + static_cast<uint64_t>(VEC));
-  std::uniform_real_distribution<float> dist(0.0f, 1.0f);
-
-  for (size_t i = 0; i < input.size(); i += VEC) {
-    for (int lane = 0; lane < VEC && i + lane < input.size(); ++lane) {
-      const uint8_t keep = static_cast<uint8_t>(dist(rng) < p);
-      mask[i + lane] = keep;
-      output[i + lane] = input[i + lane] * static_cast<float>(keep) * scale;
+  constexpr size_t threads = 512 * 256 / VEC;
+  const size_t rounded = (input.size() + threads * 4 - 1) / (threads * 4) * (threads * 4);
+  for (size_t tid = 0; tid < threads; ++tid) {
+    DropoutPhilox rng(seed, tid, offset);
+    const size_t start = VEC == 1 ? tid : tid * VEC;
+    const size_t limit = VEC == 1 ? rounded : input.size();
+    const size_t stride = threads * (VEC == 1 ? 4 : VEC);
+    for (size_t linear = start; linear < limit; linear += stride) {
+      // The original VEC2 loop never toggles gridxvec_loop_state from zero:
+      // it consumes a fresh float4 and uses only x/y on every iteration.
+      const auto random = rng.uniform4();
+      for (int lane = 0; lane < (VEC == 1 ? 4 : VEC); ++lane) {
+        const size_t i = linear + (VEC == 1 ? threads * lane : lane);
+        // Partial vectors retain the serial port's defined tail extension.
+        if (i < input.size()) {
+          const uint8_t keep = static_cast<uint8_t>(random[lane] < p);
+          mask[i] = keep;
+          output[i] = input[i] * static_cast<float>(keep) * scale;
+        }
+      }
     }
   }
 }

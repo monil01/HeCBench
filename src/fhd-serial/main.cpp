@@ -42,17 +42,17 @@ int main(int argc, char* argv[]) {
   for (int i = 0; i < samples; i++) {
     rfhd[i] = h_rfhd[i] = static_cast<float>(i) / samples;
     ifhd[i] = h_ifhd[i] = static_cast<float>(i) / samples;
-    h_x[i] = 0.3f + (std::rand() % 2 ? 0.1f : -0.1f);
-    h_y[i] = 0.2f + (std::rand() % 2 ? 0.1f : -0.1f);
-    h_z[i] = 0.1f + (std::rand() % 2 ? 0.1f : -0.1f);
+    h_x[i] = 0.3f + (std::rand() % 2 ? 0.1 : -0.1);
+    h_y[i] = 0.2f + (std::rand() % 2 ? 0.1 : -0.1);
+    h_z[i] = 0.1f + (std::rand() % 2 ? 0.1 : -0.1);
   }
 
   for (int i = 0; i < voxels; i++) {
     h_rmu[i] = static_cast<float>(i) / voxels;
     h_imu[i] = static_cast<float>(i) / voxels;
-    h_kx[i] = 0.1f + (std::rand() % 2 ? 0.1f : -0.1f);
-    h_ky[i] = 0.2f + (std::rand() % 2 ? 0.1f : -0.1f);
-    h_kz[i] = 0.3f + (std::rand() % 2 ? 0.1f : -0.1f);
+    h_kx[i] = 0.1f + (std::rand() % 2 ? 0.1 : -0.1);
+    h_ky[i] = 0.2f + (std::rand() % 2 ? 0.1 : -0.1);
+    h_kz[i] = 0.3f + (std::rand() % 2 ? 0.1 : -0.1);
   }
 
   std::printf("Run FHd on serial CPU\n");

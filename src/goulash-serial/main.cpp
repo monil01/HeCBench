@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 static double gate_value(double m_gate, double vm)
 {
@@ -48,6 +49,13 @@ static double gate_value(double m_gate, double vm)
   return m_gate + (mhu - m_gate) * (1.0 - std::exp(-sum1));
 }
 
+static void gate(double* m_gate, long nCells, const double* Vm)
+{
+  for (long i = 0; i < nCells; ++i) {
+    m_gate[i] = gate_value(m_gate[i], Vm[i]);
+  }
+}
+
 int main(int argc, char *argv[])
 {
   if (argc != 3) {
@@ -61,21 +69,33 @@ int main(int argc, char *argv[])
                              (sizeof(double) * 2));
   std::printf("Number of cells: %ld\n", nCells);
 
-  const double vm = 0.0;
-  const double host_visible_gate = gate_value(0.0, vm);
-  double timed_gate = host_visible_gate;
+  if (nCells < 0 || iterations < 1) return 1;
+  std::vector<double> Vm(static_cast<size_t>(nCells), 0.0);
+  std::vector<double> timed_gate(static_cast<size_t>(nCells), 0.0);
+  std::vector<double> reference_gate(static_cast<size_t>(nCells), 0.0);
+
+  gate(timed_gate.data(), nCells, Vm.data());
+  // Original host/device copy exposes the warmup state before timing.
+  const std::vector<double> host_visible_gate = timed_gate;
 
   auto start = std::chrono::steady_clock::now();
   for (long itime = 1; itime <= iterations; ++itime) {
-    timed_gate = gate_value(timed_gate, vm);
+    gate(timed_gate.data(), nCells, Vm.data());
   }
   auto end = std::chrono::steady_clock::now();
   auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
   std::printf("total kernel time %lf(s) for %ld iterations\n", time * 1e-9, iterations - 1);
 
-  const double reference_gate = gate_value(0.0, vm);
-  const bool ok = nCells >= 0 && std::fabs(host_visible_gate - reference_gate) <= 1e-6 &&
-                  timed_gate == timed_gate;
+  gate(reference_gate.data(), nCells, Vm.data());
+  bool ok = true;
+  for (long i = 0; i < nCells; ++i) {
+    if (std::fabs(host_visible_gate[static_cast<size_t>(i)] -
+                  reference_gate[static_cast<size_t>(i)]) > 1e-6 ||
+        timed_gate[static_cast<size_t>(i)] != timed_gate[static_cast<size_t>(i)]) {
+      ok = false;
+      break;
+    }
+  }
   std::printf("%s\n", ok ? "PASS" : "FAIL");
   return 0;
 }

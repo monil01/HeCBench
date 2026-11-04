@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include "bitmap_image.hpp"
 
 #define THRESHOLD 20
 
@@ -52,6 +53,27 @@ static bool read_ppm(const char *path, Image &image) {
   image.rgb.resize((size_t)image.width * image.height * 3);
   in.read((char *)image.rgb.data(), (std::streamsize)image.rgb.size());
   return in.gcount() == (std::streamsize)image.rgb.size();
+}
+
+static bool read_image(const char *path, Image &image) {
+  std::ifstream header(path,std::ios::binary);
+  char magic[2]={0,0};header.read(magic,2);
+  if (magic[0]!='B' || magic[1]!='M') return read_ppm(path,image);
+  // The authenticated primary bitmap decoder and channel extraction preserve
+  // original BMP row orientation/padding and RGB semantics.
+  bitmap_image bitmap(path);
+  if (!bitmap) return false;
+  image.width=static_cast<int>(bitmap.width());
+  image.height=static_cast<int>(bitmap.height());
+  if (image.width<=0 || image.height<=0) return false;
+  image.rgb.resize(size_t(image.width)*image.height*3);
+  for(int row=0;row<image.height;++row)for(int col=0;col<image.width;++col) {
+    rgb_t colors;bitmap.get_pixel(col,row,colors);
+    size_t index=(size_t(row)*image.width+col)*3;
+    image.rgb[index]=colors.red;image.rgb[index+1]=colors.green;
+    image.rgb[index+2]=colors.blue;
+  }
+  return true;
 }
 
 static Image synthetic_image(int width, int height, int seed) {
@@ -114,8 +136,8 @@ int main(int argc, char *argv[]) {
   int repeat = 1;
 
   if (argc == 4) {
-    if (!read_ppm(argv[1], main_image) || !read_ppm(argv[2], template_image)) {
-      std::cerr << "Only binary PPM (P6) images are supported by this serial port.\n";
+    if (!read_image(argv[1], main_image) || !read_image(argv[2], template_image)) {
+      std::cerr << "Unable to load BMP or binary PPM (P6) input.\n";
       return 1;
     }
     repeat = std::atoi(argv[3]);
@@ -124,7 +146,7 @@ int main(int argc, char *argv[]) {
     main_image = synthetic_image(64, 64, 123);
     template_image = synthetic_image(8, 8, 456);
   } else {
-    std::cerr << "Usage: ./main <image.ppm> <template.ppm> <repeat>\n";
+    std::cerr << "Usage: ./main <image.bmp|ppm> <template.bmp|ppm> <repeat>\n";
     std::cerr << "       ./main selftest <repeat>\n";
     return 1;
   }

@@ -128,11 +128,11 @@ int main(int argc, char ** argv) {
   float z=0.104573;
 
   float* walkers_vals = (float*) malloc(sizeof(float)*WSIZE*NSIZE);
-  float* walkers_grads = (float*) malloc(sizeof(float)*WSIZE*MSIZE);
-  float* walkers_hess = (float*) malloc(sizeof(float)*WSIZE*OSIZE);
+  float* walkers_grads = (float*) calloc(size_t(WSIZE)*MSIZE, sizeof(float));
+  float* walkers_hess = (float*) calloc(size_t(WSIZE)*OSIZE, sizeof(float));
   float* walkers_vals_ref = (float*) malloc(sizeof(float)*WSIZE*NSIZE);
-  float* walkers_grads_ref = (float*) malloc(sizeof(float)*WSIZE*MSIZE);
-  float* walkers_hess_ref = (float*) malloc(sizeof(float)*WSIZE*OSIZE);
+  float* walkers_grads_ref = (float*) calloc(size_t(WSIZE)*MSIZE, sizeof(float));
+  float* walkers_hess_ref = (float*) calloc(size_t(WSIZE)*OSIZE, sizeof(float));
 
   float* walkers_x = (float*) malloc(sizeof(float)*WSIZE);
   float* walkers_y = (float*) malloc(sizeof(float)*WSIZE);

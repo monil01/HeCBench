@@ -1,5 +1,6 @@
-#include "omp_serial_stub.h"
 #include <cfloat>
+#include <cerrno>
+#include <climits>
 #include <iostream>
 #include <sstream>
 #include <chrono>
@@ -49,6 +50,31 @@ inline T2 exp_i( T phi ) {
 }
 #endif
 
+
+// Exact root index symmetry bounds the same-type trigonometric argument.
+inline T2 root_of_unity(int index, int period)
+{
+  int k = index % period;
+  if (k < 0) k += period;
+  const int quarter = period / 4;
+  const int quadrant = (k + period / 8) / quarter;
+  const int residual = k - quadrant * quarter;
+  T2 value;
+  if (residual == 0) {
+    value = (T2){1, 0};
+  } else if (residual == period / 8 || residual == -period / 8) {
+    value = (T2){(T)M_SQRT1_2, residual < 0 ? -(T)M_SQRT1_2 : (T)M_SQRT1_2};
+  } else {
+    const T angle = (T)M_PI * (T)residual / (T)(period / 2);
+    value = exp_i(angle);
+  }
+  switch (quadrant & 3) {
+    case 0: return value;
+    case 1: return (T2){-value.y, value.x};
+    case 2: return (T2){-value.x, -value.y};
+    default: return (T2){value.y, -value.x};
+  }
+}
 
 inline T2 cmplx_mul( T2 a, T2 b ) { return (T2){ a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x }; }
 inline T2 cm_fl_mul( T2 a, T  b ) { return (T2){ b*a.x, b*a.y }; }
@@ -117,20 +143,11 @@ inline T2 cmplx_sub( T2 a, T2 b ) { return (T2){ a.x - b.x, a.y - b.y }; }
 
 #include "reference.h"
 
-// FM-3: original kernel was launched as (n_ffts teams, 64 threads/team).
-// In serial, omp_get_team_num() and omp_get_thread_num() collapse to 0, so
-// only the first 512-slice's first sub-block got transformed and the rest
-// of `source` was left untouched. Rewrite as explicit (team, tid) loops
-// with proper phase separation so all threads write to smem before any
-// reads for the transpose steps.
+// One original logical team per 512-point transform, all 64 lanes.
+// Separate complete lane loops preserve each shared-memory publication/barrier.
 void fft1D_512 (T2* source, const int n_ffts) {
   const int reversed[] = {0,4,2,6,1,5,3,7};
   const int SIZE = 64;
-  const int n_teams = n_ffts / 8;  // each team does 8 512-FFTs? no: see below.
-  (void)n_teams;
-  // Each team processes one 512-slice; blockIdx = team*512+tid means threads
-  // within a team access 512 contiguous elements (tid + 0..7 * 64).
-  // So the number of teams equals (n_ffts * 512) / 512 = n_ffts.
   for (int team = 0; team < n_ffts; team++) {
     T smem[8*8*9];
     T2 buffer[8*SIZE];
@@ -140,8 +157,19 @@ void fft1D_512 (T2* source, const int n_ffts) {
       T2 *data = buffer + tid * 8;
       for (int i = 0; i < 8; i++) data[i] = source[blockIdx+i*64];
       FFT8( data );
-      for (int j = 1; j < 8; j++)
-        data[j] = cmplx_mul( data[j], exp_i(((T)-2*(T)M_PI*reversed[j]/(T)512)*tid) );
+      #ifdef UNROLL
+        data[1] = cmplx_mul( data[1],root_of_unity(-reversed[1]*tid,512) );
+        data[2] = cmplx_mul( data[2],root_of_unity(-reversed[2]*tid,512) );
+        data[3] = cmplx_mul( data[3],root_of_unity(-reversed[3]*tid,512) );
+        data[4] = cmplx_mul( data[4],root_of_unity(-reversed[4]*tid,512) );
+        data[5] = cmplx_mul( data[5],root_of_unity(-reversed[5]*tid,512) );
+        data[6] = cmplx_mul( data[6],root_of_unity(-reversed[6]*tid,512) );
+        data[7] = cmplx_mul( data[7],root_of_unity(-reversed[7]*tid,512) );
+      #else
+        for( int j = 1; j < 8; j++ ){
+            data[j] = cmplx_mul( data[j],root_of_unity(-reversed[j]*tid,512) );
+        }
+      #endif
     }
 
     for (int tid = 0; tid < SIZE; tid++) {
@@ -169,8 +197,19 @@ void fft1D_512 (T2* source, const int n_ffts) {
       int hi = tid>>3;
       T2 *data = buffer + tid * 8;
       FFT8( data );
-      for (int j = 1; j < 8; j++)
-        data[j] = cmplx_mul( data[j], exp_i(((T)-2*(T)M_PI*reversed[j]/(T)64)*hi) );
+      #ifdef UNROLL
+        data[1] = cmplx_mul( data[1],root_of_unity(-reversed[1]*hi,64) );
+        data[2] = cmplx_mul( data[2],root_of_unity(-reversed[2]*hi,64) );
+        data[3] = cmplx_mul( data[3],root_of_unity(-reversed[3]*hi,64) );
+        data[4] = cmplx_mul( data[4],root_of_unity(-reversed[4]*hi,64) );
+        data[5] = cmplx_mul( data[5],root_of_unity(-reversed[5]*hi,64) );
+        data[6] = cmplx_mul( data[6],root_of_unity(-reversed[6]*hi,64) );
+        data[7] = cmplx_mul( data[7],root_of_unity(-reversed[7]*hi,64) );
+      #else
+        for( int j = 1; j < 8; j++ ){
+            data[j] = cmplx_mul( data[j],root_of_unity(-reversed[j]*hi,64) );
+        }
+      #endif
     }
 
     for (int tid = 0; tid < SIZE; tid++) {
@@ -216,8 +255,18 @@ void ifft1D_512 (T2* source, const int n_ffts) {
       T2 *data = buffer + tid * 8;
       for (int i = 0; i < 8; i++) data[i] = source[blockIdx+i*64];
       IFFT8( data );
-      for (int j = 1; j < 8; j++)
-        data[j] = cmplx_mul(data[j], exp_i(((T)2*(T)M_PI*reversed[j]/(T)512)*tid));
+      #ifdef UNROLL
+        data[1] = cmplx_mul( data[1],root_of_unity(reversed[1]*tid,512) );
+        data[2] = cmplx_mul( data[2],root_of_unity(reversed[2]*tid,512) );
+        data[3] = cmplx_mul( data[3],root_of_unity(reversed[3]*tid,512) );
+        data[4] = cmplx_mul( data[4],root_of_unity(reversed[4]*tid,512) );
+        data[5] = cmplx_mul( data[5],root_of_unity(reversed[5]*tid,512) );
+        data[6] = cmplx_mul( data[6],root_of_unity(reversed[6]*tid,512) );
+        data[7] = cmplx_mul( data[7],root_of_unity(reversed[7]*tid,512) );
+      #else
+        for( int j = 1; j < 8; j++ )
+            data[j] = cmplx_mul(data[j] , root_of_unity(reversed[j]*tid,512) );
+      #endif
     }
 
     for (int tid = 0; tid < SIZE; tid++) {
@@ -245,8 +294,18 @@ void ifft1D_512 (T2* source, const int n_ffts) {
       int hi = tid>>3;
       T2 *data = buffer + tid * 8;
       IFFT8( data );
-      for (int j = 1; j < 8; j++)
-        data[j] = cmplx_mul(data[j], exp_i(((T)2*(T)M_PI*reversed[j]/(T)64)*hi));
+      #ifdef UNROLL
+        data[1] = cmplx_mul( data[1],root_of_unity(reversed[1]*hi,64) );
+        data[2] = cmplx_mul( data[2],root_of_unity(reversed[2]*hi,64) );
+        data[3] = cmplx_mul( data[3],root_of_unity(reversed[3]*hi,64) );
+        data[4] = cmplx_mul( data[4],root_of_unity(reversed[4]*hi,64) );
+        data[5] = cmplx_mul( data[5],root_of_unity(reversed[5]*hi,64) );
+        data[6] = cmplx_mul( data[6],root_of_unity(reversed[6]*hi,64) );
+        data[7] = cmplx_mul( data[7],root_of_unity(reversed[7]*hi,64) );
+      #else
+        for( int j = 1; j < 8; j++ )
+            data[j] = cmplx_mul(data[j] , root_of_unity(reversed[j]*hi,64) );
+      #endif
     }
 
     for (int tid = 0; tid < SIZE; tid++) {
@@ -284,6 +343,35 @@ void ifft1D_512 (T2* source, const int n_ffts) {
   }
 }
 
+// Optional complete evidence, exclusive creation and outside timed transforms.
+static void capture(const char* name, const T2* values, unsigned long bytes)
+{
+  const char* directory = getenv("FFT_CAPTURE_DIR");
+  if (!directory) return;
+  char path[4096];
+  int n = snprintf(path,sizeof(path),"%s/%s",directory,name);
+  if (n < 0 || static_cast<size_t>(n) >= sizeof(path)) {
+    fprintf(stderr,"Capture path too long\n"); exit(2);
+  }
+  FILE* file = fopen(path,"wbx");
+  if (!file) { perror(path); exit(2); }
+  bool good = fwrite(values,1,bytes,file) == bytes;
+  int closed = fclose(file);
+  if (!good || closed) { fprintf(stderr,"Capture write failed: %s\n",path); exit(2); }
+}
+
+static bool integer(const char* text, int minimum, int maximum, int& result)
+{
+  if (!*text) return false;
+  for (const char* p = text; *p; ++p) if (*p < '0' || *p > '9') return false;
+  errno = 0;
+  char* end;
+  long value = strtol(text,&end,10);
+  if (errno || *end || value < minimum || value > maximum) return false;
+  result = static_cast<int>(value);
+  return true;
+}
+
 int main(int argc, char** argv)
 {
   if (argc != 3) {
@@ -295,8 +383,12 @@ int main(int argc, char** argv)
   srand(2);
   int i;
 
-  int select = atoi(argv[1]);
-  int passes = atoi(argv[2]);
+  int select, passes;
+  if (!integer(argv[1],0,3,select) || !integer(argv[2],1,INT_MAX,passes)) {
+    fprintf(stderr,"problem size must be 0-3 and passes a positive integer\n");
+    return 1;
+  }
+  bool any_error = false;
 
   // Convert to MB
   int probSizes[4] = { 1, 8, 96, 256 };
@@ -327,6 +419,7 @@ int main(int argc, char** argv)
   }
 
   memcpy(reference, source, used_bytes);
+  capture("input.bin",source,used_bytes);
 
   {
     fft1D_512(source, n_ffts);
@@ -348,6 +441,8 @@ int main(int argc, char** argv)
       }
     }
     std::cout << "FFT " << (error ? "FAIL" : "PASS")  << std::endl;
+    any_error = any_error || error;
+    capture("forward.bin",source,used_bytes);
 
     ifft1D_512(source, n_ffts);
 
@@ -365,6 +460,8 @@ int main(int argc, char** argv)
       }
     }
     std::cout << "iFFT " << (error ? "FAIL" : "PASS")  << std::endl;
+    any_error = any_error || error;
+    capture("inverse.bin",source,used_bytes);
 
     auto start = std::chrono::steady_clock::now();
 
@@ -376,10 +473,11 @@ int main(int argc, char** argv)
     auto end = std::chrono::steady_clock::now();
     auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
     std::cout << "Average kernel execution time " << (time * 1e-9f) / passes << " (s)\n";
+    capture("final.bin",source,used_bytes);
   }
 
   free(reference);
   free(source);
 
-  return 0;
+  return any_error ? 1 : 0;
 }

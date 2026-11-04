@@ -22,6 +22,8 @@ $(program): $(obj)
 %.o: %.cpp
 	$(CXX) $(CFLAGS) -c $< -o $@
 
+main.o: philox.hpp
+
 clean:
 	rm -rf $(program) $(obj)
 

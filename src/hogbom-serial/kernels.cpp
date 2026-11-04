@@ -48,7 +48,7 @@ static void subtractPSF(const std::vector<float>& psf, int psfWidth,
   const int px = idxToPos(psfPeakPos, psfWidth).x;
   const int py = idxToPos(psfPeakPos, psfWidth).y;
   const int diffx = rx - px;
-  const int diffy = ry - px;
+  const int diffy = ry - py;
   const int startx = std::max(0, rx - px);
   const int starty = std::max(0, ry - py);
   const int stopx = std::min(residualWidth - 1, rx + (psfWidth - px - 1));

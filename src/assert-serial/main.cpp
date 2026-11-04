@@ -3,13 +3,18 @@
 #include <cstdio>
 #include <cstdlib>
 
+struct AssertionFailure { int gid; };
+
 static void testKernel(const int numTeams, const int numThreads, int N)
 {
-  (void)numTeams;
-  (void)numThreads;
-  for (int gid = 0; gid < N; gid++) {
-    assert(gid < N);
-  }
+  // CUDA reports a device assertion to its caller at synchronization.
+  // A serial exception preserves that recoverable launch error, allowing
+  // the host test to verify it without terminating the entire program.
+  for (int team = 0; team < numTeams; ++team)
+    for (int thread = 0; thread < numThreads; ++thread) {
+      int gid = team * numThreads + thread;
+      if (!(gid < N)) throw AssertionFailure{gid};
+    }
 }
 
 static void perfKernel(const int numTeams, const int numThreads)
@@ -72,9 +77,14 @@ static bool runTest()
 
   std::printf("\nLaunch kernel to generate assertion failures\n");
   std::printf("\n-- Begin assert output\n\n");
-  testKernel(Nblocks, Nthreads, 60);
+  bool expectedAssertion = false;
+  try {
+    testKernel(Nblocks, Nthreads, 60);
+  } catch (const AssertionFailure& error) {
+    expectedAssertion = error.gid >= 60 && error.gid < Nblocks * Nthreads;
+  }
   std::printf("\n-- End assert output\n\n");
-  return true;
+  return expectedAssertion;
 }
 
 int main()

@@ -64,9 +64,18 @@ void invkin_cpu(float *xTarget_in, float *yTarget_in, float *angles, int size)
           a_dot_b = 1.f;
         else if (a_dot_b < -1.f)
           a_dot_b = -1.f;
-        angle = acosf(a_dot_b) * (180.f / PI);
-        // Determine angle direction
+        // Fixed endpoint-to-pivot direction is exactly positive x.
         float direction = a_x * b_y - a_y * b_x;
+        if (diff_tgt_pc_x == 0.f && diff_tgt_pc_y == 0.f) {
+          angle = 0.f;
+          direction = 0.f;
+        } else if (std::isfinite(diff_tgt_pc_x) && std::isfinite(diff_tgt_pc_y) &&
+            (diff_tgt_pc_x != 0.f || diff_tgt_pc_y != 0.f)) {
+          angle = atan2f(fabsf(diff_tgt_pc_y), diff_tgt_pc_x) * (180.f / PI);
+          direction = diff_tgt_pc_y;
+        } else
+          angle = acosf(a_dot_b) * (180.f / PI);
+        // Original direction/sign behavior is retained for nonfinite targets.
         if (direction < 0.f)
           angle = -angle;
         // Make the result look more natural (these checks may be omitted)
@@ -230,9 +239,18 @@ int main(int argc, char* argv[])
               a_dot_b = 1.f;
             else if (a_dot_b < -1.f)
               a_dot_b = -1.f;
-            angle = acosf(a_dot_b) * (180.f / PI);
-            // Determine angle direction
+            // Fixed endpoint-to-pivot direction is exactly positive x.
             float direction = a_x * b_y - a_y * b_x;
+            if (diff_tgt_pc_x == 0.f && diff_tgt_pc_y == 0.f) {
+              angle = 0.f;
+              direction = 0.f;
+            } else if (std::isfinite(diff_tgt_pc_x) && std::isfinite(diff_tgt_pc_y) &&
+                (diff_tgt_pc_x != 0.f || diff_tgt_pc_y != 0.f)) {
+              angle = atan2f(fabsf(diff_tgt_pc_y), diff_tgt_pc_x) * (180.f / PI);
+              direction = diff_tgt_pc_y;
+            } else
+              angle = acosf(a_dot_b) * (180.f / PI);
+            // Original direction/sign behavior is retained for nonfinite targets.
             if (direction < 0.f)
               angle = -angle;
             // Make the result look more natural (these checks may be omitted)
@@ -274,7 +292,9 @@ int main(int argc, char* argv[])
   {
     for(int j = 0 ; j < NUM_JOINTS; j++)
     {
-      if ( fabsf(angle_out_h[i * NUM_JOINTS + j] - angle_out_cpu[i * NUM_JOINTS + j]) > 1e-3 ) {
+      if (!std::isfinite(angle_out_h[i * NUM_JOINTS + j]) ||
+          !std::isfinite(angle_out_cpu[i * NUM_JOINTS + j]) ||
+          fabsf(angle_out_h[i * NUM_JOINTS + j] - angle_out_cpu[i * NUM_JOINTS + j]) > 1e-3) {
         error++;
         break;
       }

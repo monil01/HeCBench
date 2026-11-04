@@ -82,7 +82,7 @@ int main() {
     std::fill(vp.begin(),vp.end(),POW2(2000.f*dt));
     for(uint steps:{1u,2u,5u}) {
       std::fill(u.begin(),u.end(),0);std::fill(v.begin(),v.end(),0);std::fill(phi.begin(),phi.end(),0);
-      std::vector<float>source(steps+1,0);gaussian_source(steps,dt,source.data());
+      std::vector<float>source(steps+1,0);gaussian_source(steps+1,dt,source.data());
       du.assign(count,0);dv.assign(count,0);dp.assign(count,0);
       for(uint step=1;step<=steps;++step) {
         oracle(g,du,dv,vp,dp,eta,cx,cy,cz,1.f/1600,1.f/1600,1.f/1600);

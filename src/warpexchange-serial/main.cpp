@@ -18,7 +18,8 @@ int main(int argc, char** argv) {
         for (size_t lane = 0; lane < 32; ++lane) {
           const size_t source = base + item * 32 + lane;
           const size_t destination = base + lane * 4 + item;
-          if (source < base + valid && destination < base + valid) output[destination] = input[source];
+          if (destination < base + valid)
+            output[destination] = source < base + valid ? input[source] : 0;
         }
     }
   auto end = std::chrono::steady_clock::now();

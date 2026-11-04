@@ -11,9 +11,9 @@ CXXFLAGS += -g
 endif
 program = main
 all: $(program)
-main: main.cpp tables.h Makefile
+main: main.cpp tables.h count_reference.h Makefile
 	$(CXX) $(CXXFLAGS) main.cpp -o $@
-verify: verify.cpp main.cpp tables.h Makefile
+verify: verify.cpp main.cpp tables.h count_reference.h Makefile
 	$(CXX) $(CXXFLAGS) verify.cpp -o $@
 run: main
 	$(LAUNCHER) ./$(program) 100

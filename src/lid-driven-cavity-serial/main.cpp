@@ -184,7 +184,7 @@ void set_BCs_host (Real* u, Real* v)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-// Preserve the source .dat sampling/format, including its NUM-stride convention.
+// Sample the two staggered faces surrounding each labeled cell center.
 // Separated only to validate output and I/O failures without rerunning physics.
 int write_velocity(const Real *u, const Real *v)
 {
@@ -200,25 +200,10 @@ int write_velocity(const Real *u, const Real *v)
     for (int row = 0; row < NUM; ++row) {
       for (int col = 0; col < NUM; ++col) {
 
-        Real u_ij = u[(col * NUM) + row];
-        Real u_im1j;
-        if (col == 0) {
-          u_im1j = 0.0;
-        } else {
-          u_im1j = u[(col - 1) * NUM + row];
-        }
-
-        u_ij = (u_ij + u_im1j) / 2.0;
-
-        Real v_ij = v[(col * NUM) + row];
-        Real v_ijm1;
-        if (row == 0) {
-          v_ijm1 = 0.0;
-        } else {
-          v_ijm1 = v[(col * NUM) + row - 1];
-        }
-
-        v_ij = (v_ij + v_ijm1) / 2.0;
+        const Real u_ij = (u[col * (NUM + 2) + row + 1] +
+                           u[(col + 1) * (NUM + 2) + row + 1]) / 2.0;
+        const Real v_ij = (v[(col + 1) * (NUM + 2) + row] +
+                           v[(col + 1) * (NUM + 2) + row + 1]) / 2.0;
 
         fprintf(pfile, "%f\t%f\t%f\t%f\n", ((Real)col + 0.5) * dx, ((Real)row + 0.5) * dy, u_ij, v_ij);
       }

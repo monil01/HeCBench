@@ -78,7 +78,7 @@ def verify():
                     source_cpu='PASS: original nw_host full actual memcmp',
                     independent_accuracy='PASS: every actual score/cost/RNG symbol and legacy/optimal traces',
                     validation=str((LOG/'standard-validation.json').relative_to(ROOT)),
-                    source_legacy_non_Bellman_steps=result['legacy_non_Bellman_steps'],
+                    emitted_non_Bellman_steps=result['emitted_non_Bellman_steps'],
                     freeze_exit=0,standard_validation_exit=0,unresolved_gates=[])
     save('manifest.json',manifest)
     print('NW full ORIGINAL16384/10/100 native/sourceCPU/independent math/frozen hashes PASS',flush=True)

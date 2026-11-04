@@ -103,7 +103,7 @@ int main(int argc, char *argv[]) {
     time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
   }
 
-  I_CPU *h_result = (I_CPU*) buffer;
+  interval_gpu<T> *h_result = buffer;
 
   std::cout << "Found " << h_nresults[0]
             << " intervals that may contain the root(s)\n";
@@ -136,5 +136,5 @@ int main(int argc, char *argv[]) {
   delete[] h_result;
   delete[] h_nresults;
 
-  return 0;
+  return bTestResult ? 0 : 1;
 }

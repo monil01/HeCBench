@@ -471,7 +471,7 @@ void RCBForceTree<TDPTS>::printStats(double buildTime)
   size_t maxPPN = 0;
   size_t leafParts = 0;
 
-  for (ID_T tl = 1; tl < (ID_T) tree.size(); ++tl) {
+  for (ID_T tl = 0; tl < (ID_T) tree.size(); ++tl) {
     if (tree[tl].cl == 0 && tree[tl].cr == 0) {
       if (tree[tl].count > 0) {
         ++nonzeroLeafNodes;
@@ -489,7 +489,7 @@ void RCBForceTree<TDPTS>::printStats(double buildTime)
   double localTreeCapacity = tree.capacity();
   double localLeaves = zeroLeafNodes+nonzeroLeafNodes;
   double localEmptyLeaves = zeroLeafNodes;
-  double localMeanPPN = leafParts/((double) nonzeroLeafNodes);
+  double localMeanPPN = nonzeroLeafNodes ? leafParts/((double) nonzeroLeafNodes) : 0.0;
   unsigned long localMaxPPN = maxPPN;
   double localBuildTime = buildTime;
 
@@ -588,6 +588,7 @@ static inline void nbody1(ID_T count, ID_T count1, const POSVEL_T*  xx, const PO
   (void)fl;
   for (ID_T i = 0; i < count; ++i) {
     POSVEL_T ax = 0, ay = 0, az = 0;
+    POSVEL_T cx = 0, cy = 0, cz = 0;
     for (ID_T j = 0; j < count1; ++j) {
       POSVEL_T dx = xx1[j] - xx[i];
       POSVEL_T dy = yy1[j] - yy[i];
@@ -597,9 +598,9 @@ static inline void nbody1(ID_T count, ID_T count1, const POSVEL_T*  xx, const PO
       POSVEL_T v3 = v*v*v;
       POSVEL_T f = 1.0f/sqrtf(v3);
       f *= mass1[j]*(dist2 < fsrrmax2 && dist2 > 0.0f);
-      ax += f*dx;
-      ay += f*dy;
-      az += f*dz;
+      { POSVEL_T y = f*dx - cx; POSVEL_T t = ax + y; cx = (t - ax) - y; ax = t; }
+      { POSVEL_T y = f*dy - cy; POSVEL_T t = ay + y; cy = (t - ay) - y; ay = t; }
+      { POSVEL_T y = f*dz - cz; POSVEL_T t = az + y; cz = (t - az) - y; az = t; }
     }
     vx[i] += ax*fcoeff;
     vy[i] += ay*fcoeff;
@@ -851,6 +852,9 @@ void RCBForceTree<TDPTS>::calcInternodeForce(ID_T tl,
   while (!q.empty()) {
     ID_T tln = q.back();
     q.pop_back();
+
+    // The target leaf is appended once below as the self-interaction list.
+    if (tln == tl) continue;
 
     // We should not interact with our own parents.
     if (tln < tl) {

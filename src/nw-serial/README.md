@@ -34,23 +34,24 @@ numeric accuracy is exact, with no tolerance. Production uses no generic row-DP
 replacement, alignment library, authored SIMD, concurrency, new templates,
 precision changes or reduced work. Auto loop/SLP vectorization is disabled.
 
-## Optional source traceback: explicit limitations
+## Optional optimal traceback after authorized repair
 
 Existing serial Make's default `-DTRACEBACK` is retained; CMake defaults ON too
-(`NW_TRACEBACK=OFF` is verified to leave ALL numeric fields unchanged). Source
-traceback starts at `(n-1,n-1)`, not the final `(n,n)` cell, uses LIMIT=-999,
-three sequential adjusted-score-to-value mappings and value-equality ties.
-Those peculiar defined choices are preserved, **not redesigned into a biological
-alignment solver**. Independent validation compares every printed legacy score
-and separately verifies a true Bellman-optimal path from the final matrix cell.
-Any non-Bellman legacy steps are reported, not hidden as physical accuracy.
+(`NW_TRACEBACK=OFF` leaves the DP fields unchanged). Under the user's serial
+repair authority, traceback now starts at the final `(n,n)` cell and follows
+score-preserving Bellman edges through `(0,0)`. Ties prefer diagonal, west,
+then north. The printed header and score-list format are retained. Independent
+validation checks every emitted score, complete path bounds and conservation
+of the final optimal score. Before-repair non-Bellman traces remain historical
+failed evidence in the verification campaign.
 
 Portability policy P1: original reference first row/column were uninitialized,
 unused by DP, but read by optional traceback. Only those borders are defined
 zero; no actual DP score changes. The source comma loop could ignore a negative
-row and read out of bounds after an invalid sentinel tie. Both indices/progress
-are guarded, and such a legacy move fails explicitly instead of inventing a
-different path. IO failures are checked. Negative fixtures exercise this hazard.
+row and read out of bounds after an invalid sentinel tie. The repaired trace
+uses explicit valid-coordinate predecessors and never reads substitution borders.
+Invalid predecessor tables and IO failures are rejected. Negative fixtures
+exercise these guards.
 No source GPU run or cross-platform libc RNG portability is claimed.
 
 ## Verification and full evidence

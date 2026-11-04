@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp state_io.h
+%.o: %.cpp state_io.h summary_stats.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c
@@ -34,7 +34,7 @@ $(program): $(obj)
 clean:
 	rm -f $(program) $(obj) accuracy
 
-accuracy: accuracy.cpp vmc.cpp state_io.h
+accuracy: accuracy.cpp vmc.cpp state_io.h summary_stats.h
 	$(CC) $(CFLAGS) accuracy.cpp -o $@ $(LDFLAGS)
 
 check: accuracy

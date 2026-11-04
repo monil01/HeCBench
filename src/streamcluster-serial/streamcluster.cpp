@@ -110,9 +110,11 @@ void shuffle(Points *points)
   Point temp;
   for (i=0;i<points->num-1;i++) {
     j=(lrand48()%(points->num - i)) + i;
-    temp = points->p[i];
-    points->p[i] = points->p[j];
-    points->p[j] = temp;
+    if (i != j) {
+      memcpy(&temp, &points->p[i], sizeof(Point));
+      memcpy(&points->p[i], &points->p[j], sizeof(Point));
+      memcpy(&points->p[j], &temp, sizeof(Point));
+    }
   }
 #ifdef PROFILE_TMP
   auto t2 = std::chrono::steady_clock::now();
@@ -703,6 +705,7 @@ void streamCluster( PStream* stream, long kmin, long kmax, int dim,
     }
     for(size_t j=0;j<numRead*size_t(dim);++j)if(!std::isfinite(block[j])){fprintf(stderr,"Nonfinite input coordinate\n");exit(1);}
     for( int i = 0; i < points.num; i++ ) {
+      points.p[i].coord = &block[i*dim];
       points.p[i].weight = 1.0;
     }
 

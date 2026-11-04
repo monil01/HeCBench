@@ -40,7 +40,8 @@ static Data initialize(const Shape& s, Dtype dtype) {
   const float twenty=decode(encode(20.f,dtype),dtype);
   for (int k=0; k<s.query; ++k)
     for (int j=0; j<s.batches*s.heads; ++j) {
-      const size_t index=size_t(j)*s.key+outliers[size_t(j)*s.query+k];
+      const size_t row=size_t(j)*s.query+k;
+      const size_t index=row*s.key+outliers[row];
       data.input[index]=encode(decode(data.input[index],dtype)*twenty,dtype);
     }
   return data;

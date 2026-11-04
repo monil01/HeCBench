@@ -6,11 +6,11 @@ TARGET := main
 
 all: $(TARGET)
 
-$(TARGET): main.cpp
+$(TARGET): main.cpp bitmap_image.hpp
 	$(CXX) $(CXXFLAGS) $< -o $@
 
 run: $(TARGET)
-	./$(TARGET) selftest 2
+	./$(TARGET) data/coins.bmp data/coin.bmp 100
 
 clean:
 	rm -f $(TARGET) *.o

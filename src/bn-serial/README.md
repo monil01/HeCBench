@@ -1,6 +1,17 @@
 # Serial Bayesian-network benchmark
 
 This is **Bayesian network structure search**, not batch normalization.
+
+The output contains only the populated prefix of the three-slot result
+capacity. The original counter records distinct accepted score values; if
+the fixed 100-iteration search finds fewer than three, unfilled zero slots
+are not Bayesian solutions. The program reports the populated count and
+writes it as stored-count.bin when evidence is enabled. All search updates,
+duplicate-score comparisons, delayed first sort, insertion order, RNG draws
+and iteration counts remain unchanged. Full-capacity results are unchanged;
+underfull results retain the original populated-slot order. Evidence still
+contains the full three-slot backing arrays, with inactive slots identified
+by the count and checked separately as storage rather than scored graphs.
 `make run` retains the original `./main result 10`: 45 nodes, binary states,
 600 embedded synthesized observations from `data45.h`, all 149,986 parent
 combinations per node (0..4 parents), 6,749,370 FP32 local scores, ten FULL score

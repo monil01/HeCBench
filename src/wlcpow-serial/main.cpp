@@ -1,148 +1,32 @@
-#include "omp_serial_stub.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <random>
+#include <vector>
 #include <chrono>
-#include "utils.h"
+#include "kernel.h"
+#include "state_io.h"
+#include <cerrno>
+#include <climits>
+// Modified for serial full-lane execution and safe input/state evidence; GPLv3 LICENSE.
+#ifdef WLCPOW_SOURCE_CONTROL
+#include "source_cpu.h"
+#define kernel_call source_bond_wlcpowallvisc
+#else
+#define kernel_call bond_wlcpowallvisc
+#endif
 
 #define n_type 32
 
-void bond_wlcpowallvisc(
-             r64* __restrict force_x,
-             r64* __restrict force_y,
-             r64* __restrict force_z,
-    const float4* __restrict coord_merged,
-    const float4* __restrict veloc,
-    const int*  __restrict nbond,
-    const int2* __restrict bonds,
-    const r64* __restrict bond_r0,
-    const r32* __restrict temp_global,
-    const r32* __restrict r0_global,
-    const r32* __restrict mu_targ_global,
-    const r32* __restrict qp_global,
-    const r32* __restrict gamc_global,
-    const r32* __restrict gamt_global,
-    const r32* __restrict sigc_global,
-    const r32* __restrict sigt_global,
-    const float3 period,
-    const int padding,
-    const int n_local,
-    const int teams,
-    const int blocks )
-{
-  {
-    r32 shared_data[(n_type + 1) * 8];  // static size
-    {
-      int threadIdx_x = omp_get_thread_num();
-      int blockIdx_x = omp_get_team_num();
-
-      r32* temp    = &shared_data[0];
-      r32* r0      = &shared_data[1*(n_type+1)];
-      r32* mu_targ = &shared_data[2*(n_type+1)];
-      r32* qp      = &shared_data[3*(n_type+1)];
-      r32* gamc    = &shared_data[4*(n_type+1)];
-      r32* gamt    = &shared_data[5*(n_type+1)];
-      r32* sigc    = &shared_data[6*(n_type+1)];
-      r32* sigt    = &shared_data[7*(n_type+1)];
-
-      for ( int i = threadIdx_x; i < n_type + 1; i += blocks ) {
-        temp[i]    = temp_global[i];
-        r0[i]      = r0_global[i];
-        mu_targ[i] = mu_targ_global[i];
-        qp[i]      = qp_global[i];
-        gamc[i]    = gamc_global[i];
-        gamt[i]    = gamt_global[i];
-        sigc[i]    = sigc_global[i];
-        sigt[i]    = sigt_global[i];
-      }
-
-      for( int i = blockIdx_x * blocks + threadIdx_x;
-               i < n_local ; i += teams * blocks ) {
-
-        int n = nbond[i];
-        float4 coord1 = coord_merged[i];
-        float4 veloc1 = veloc[i];
-        r32 fxi = 0.f, fyi = 0.f, fzi = 0.f;
-
-        for( int p = 0; p < n; p++ ) {
-          int j = bonds[ i + p*padding ].x;
-          int type = bonds[ i + p*padding ].y;
-          float4 coord2 = coord_merged[j];
-          r32 delx = minimum_image( coord1.x - coord2.x, period.x );
-          r32 dely = minimum_image( coord1.y - coord2.y, period.y );
-          r32 delz = minimum_image( coord1.z - coord2.z, period.z );
-          float4 veloc2 = veloc[j];
-          r32 dvx = veloc1.x - veloc2.x;
-          r32 dvy = veloc1.y - veloc2.y;
-          r32 dvz = veloc1.z - veloc2.z;
-
-          r32 l0 = bond_r0[ i + p*padding ];
-          r32 ra = sqrtf(delx*delx + dely*dely + delz*delz);
-          r32 lmax = l0*r0[type];
-          r32 rr = 1.0f/r0[type];
-          r32 sr = (1.0f-rr)*(1.0f-rr);
-          r32 kph = powf(l0,qp[type])*temp[type]*(0.25f/sr-0.25f+rr);
-          // mu is described in the papers
-          r32 mu = 0.433f*(   // 0.25 * sqrt(3)
-	           temp[type]*(-0.25f/sr + 0.25f + 
-             0.5f*rr/(sr*(1.0f-rr)))/(lmax*rr) +
-             kph*(qp[type]+1.0f)/powf(l0,qp[type]+1.0f));
-          r32 lambda = mu/mu_targ[type];
-          kph = kph/lambda;
-          rr = ra/lmax;
-          r32 rlogarg = powf(ra,qp[type]+1.0f);
-          r32 vv = (delx*dvx + dely*dvy + delz*dvz)/ra;
-
-          if (rr >= 0.99) rr = 0.99f;
-          if (rlogarg < 0.01) rlogarg = 0.01f;
-
-          float4 wrr;
-          r32 ww[3][3];
-
-          for (int tes=0; tes<3; tes++) {
-            for (int see=0; see<3; see++) {
-              int v1 = *((int*)&(veloc1.w));
-              int v2 = *((int*)&(veloc2.w));
-              ww[tes][see] = gaussian_TEA_fast<4>(v1 > v2, v1+tes, v2+see);
-            }
-          }
-
-          wrr.w = (ww[0][0]+ww[1][1]+ww[2][2])/3.0f;
-          wrr.x = (ww[0][0]-wrr.w)*delx + 0.5f*(ww[0][1]+ww[1][0])*dely + 0.5f*(ww[0][2]+ww[2][0])*delz;
-          wrr.y = 0.5f*(ww[1][0]+ww[0][1])*delx + (ww[1][1]-wrr.w)*dely + 0.5f*(ww[1][2]+ww[2][1])*delz;
-          wrr.z = 0.5f*(ww[2][0]+ww[0][2])*delx + 0.5f*(ww[2][1]+ww[1][2])*dely + (ww[2][2]-wrr.w)*delz;
-
-          r32 fforce = -temp[type]*(0.25f/(1.0f-rr)/(1.0f-rr)-0.25f+rr)/lambda/ra + 
-                       kph/rlogarg + (sigc[type]*wrr.w - gamc[type]*vv)/ra;
-          r32 fxij = delx*fforce - gamt[type]*dvx + sigt[type]*wrr.x/ra;
-          r32 fyij = dely*fforce - gamt[type]*dvy + sigt[type]*wrr.y/ra;
-          r32 fzij = delz*fforce - gamt[type]*dvz + sigt[type]*wrr.z/ra;
-
-          fxi += fxij;
-          fyi += fyij;
-          fzi += fzij;
-        }
-        force_x[i] += fxi;
-        force_y[i] += fyi;
-        force_z[i] += fzi;
-      }
-    }
-  }
-}
-
-template <typename T>
-T* resize (int n) {
-  return (T*) malloc (sizeof(T) * n);
-}
-
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
   if (argc != 2) {
     printf("Usage: ./%s <repeat>\n", argv[0]);
     return 1;
   }
 
-  const int repeat = atoi(argv[1]);
+  char *parse_end=nullptr;errno=0;long parsed=strtol(argv[1],&parse_end,10);
+  if(errno||parse_end==argv[1]||*parse_end||parsed<1||parsed>INT_MAX){fprintf(stderr,"Invalid positive WLCPOW repeat\n");return 1;}
+  const int repeat=parsed;
 
   int i;
 
@@ -152,26 +36,42 @@ int main(int argc, char* argv[]) {
   int padding = 1;
   int n = 1e6;  // problem size
 
-  float4 *coord_merged = resize<float4>(n+1);
-  float4 *veloc = resize<float4>(n+1);
-  int *nbond = resize<int>(n+1);
+  std::vector<float4> coord_merged_storage(n+1);
+  float4 *coord_merged=coord_merged_storage.data();
+  std::vector<float4> veloc_storage(n+1);
+  float4 *veloc=veloc_storage.data();
+  std::vector<int> nbond_storage(n+1);
+  int *nbond=nbond_storage.data();
 
   // set the sizes properly
-  int2 *bonds = resize<int2>(n+n+1);
-  r64 *bond_r0 = resize<r64>(n+n+1);
+  std::vector<int2> bonds_storage(n+n+1);
+  int2 *bonds=bonds_storage.data();
+  std::vector<r64> bond_r0_storage(n+n+1);
+  r64 *bond_r0=bond_r0_storage.data();
 
-  r64 *force_x = resize<r64>(n+1);
-  r64 *force_y = resize<r64>(n+1);
-  r64 *force_z = resize<r64>(n+1);
+  std::vector<r64> force_x_storage(n+1);
+  r64 *force_x=force_x_storage.data();
+  std::vector<r64> force_y_storage(n+1);
+  r64 *force_y=force_y_storage.data();
+  std::vector<r64> force_z_storage(n+1);
+  r64 *force_z=force_z_storage.data();
 
-  r32 *bond_l0 = resize<r32>(n+1);
-  r32 *temp = resize<r32>(n+1);
-  r32 *mu_targ = resize<r32>(n+1);
-  r32 *qp = resize<r32>(n+1);
-  r32 *gamc = resize<r32>(n+1);
-  r32 *gamt = resize<r32>(n+1);
-  r32 *sigc = resize<r32>(n+1);
-  r32 *sigt = resize<r32>(n+1);
+  std::vector<r32> bond_l0_storage(n+1);
+  r32 *bond_l0=bond_l0_storage.data();
+  std::vector<r32> temp_storage(n+1);
+  r32 *temp=temp_storage.data();
+  std::vector<r32> mu_targ_storage(n+1);
+  r32 *mu_targ=mu_targ_storage.data();
+  std::vector<r32> qp_storage(n+1);
+  r32 *qp=qp_storage.data();
+  std::vector<r32> gamc_storage(n+1);
+  r32 *gamc=gamc_storage.data();
+  std::vector<r32> gamt_storage(n+1);
+  r32 *gamt=gamt_storage.data();
+  std::vector<r32> sigc_storage(n+1);
+  r32 *sigc=sigc_storage.data();
+  std::vector<r32> sigt_storage(n+1);
+  r32 *sigt=sigt_storage.data();
 
   std::mt19937 g (19937);
   std::uniform_real_distribution<r64> dist_r64(0.1, 0.9);
@@ -203,6 +103,9 @@ int main(int argc, char* argv[]) {
     sigt[i] = 2.0*sqrt(gamt[i]*temp[i]);
   }
 
+  wlcpow_dump(0,repeat,n,padding,period,coord_merged,veloc,nbond,bonds,bond_r0,
+    bond_l0,temp,mu_targ,qp,gamc,gamt,sigc,sigt,force_x,force_y,force_z,g,dist_r64,dist_r32,dist_i32);
+
   {
     const int teams = (n + 127) / 128;
     const int blocks = 128;
@@ -211,7 +114,7 @@ int main(int argc, char* argv[]) {
 
     // note the outputs are not reset for each run
     for (i = 0; i < repeat; i++) {
-      bond_wlcpowallvisc (
+      kernel_call (
         force_x,
         force_y,
         force_z,
@@ -240,10 +143,15 @@ int main(int argc, char* argv[]) {
     printf("Average kernel execution time: %f (us)\n", time * 1e-3f / repeat);
   }
 
+  wlcpow_dump(1,repeat,n,padding,period,coord_merged,veloc,nbond,bonds,bond_r0,
+    bond_l0,temp,mu_targ,qp,gamc,gamt,sigc,sigt,force_x,force_y,force_z,g,dist_r64,dist_r32,dist_i32);
+
+  bool finite=true;
   // no NaN values in the outputs
   for (i = 0; i < n+1; i++) {
     bool r = (isnan(force_x[i]) || isnan(force_y[i]) || isnan(force_z[i]));
     if (r) printf("There are NaN numbers at index %d\n", i);
+    if(!std::isfinite(force_x[i])||!std::isfinite(force_y[i])||!std::isfinite(force_z[i]))finite=false;
   }
 
   double force_x_sum = 0, force_y_sum = 0, force_z_sum = 0;
@@ -262,21 +170,6 @@ int main(int argc, char* argv[]) {
   }
 #endif
 
-  free(coord_merged);
-  free(veloc);
-  free(force_x);
-  free(force_y);
-  free(force_z);
-  free(nbond);
-  free(bonds);
-  free(bond_r0);
-  free(bond_l0);
-  free(temp);
-  free(mu_targ);
-  free(qp);
-  free(gamc);
-  free(gamt);
-  free(sigc);
-  free(sigt);
+  if(!finite){fprintf(stderr,"WLCPOW nonfinite force validation failed\n");return 1;}
   return 0;
-}
+}catch(const std::exception &e){fprintf(stderr,"WLCPOW error: %s\n",e.what());return 1;}

@@ -3,8 +3,8 @@
 
    Derived from src/fsm-cuda/main.cu and kernels.h.  The serial port keeps the
    same trace generation, FSM scoring, final FSM verification, and PASS/FAIL
-   contract, but uses a CPU-sized deterministic GA population so the reference
-   run completes without accelerator parallelism.
+   contract, including the original population dimensions and stagnation cutoff.
+   Independent populations and cooperative generations execute sequentially.
  */
 
 #include <algorithm>
@@ -22,9 +22,9 @@ constexpr int REPEAT = 10;
 constexpr unsigned int SEED = 1234;
 constexpr int FSMSIZE = 8;
 constexpr int TABSIZE = 32768;
-constexpr int SERIAL_POPCNT = 1;
-constexpr int SERIAL_POPSIZE = 64;
-constexpr int SERIAL_CUTOFF = 8;
+constexpr int SERIAL_POPCNT = 1024;
+constexpr int SERIAL_POPSIZE = 256;
+constexpr int SERIAL_CUTOFF = 1;
 constexpr int FSM_WORDS = FSMSIZE * 2;
 
 struct Individual {

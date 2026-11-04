@@ -8,10 +8,10 @@ DEBUG     = no
 LAUNCHER  =
 
 program = main
-source  = main.cpp
-obj     = main.o
+source  = main.cpp source_cpu.cpp capture.cpp
+obj     = $(source:.cpp=.o)
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../groupnorm-cuda
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -ffp-contract=off
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp common.h reference.h capture.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c
@@ -36,3 +36,4 @@ clean:
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 32 32 16 16 32 100
+	$(LAUNCHER) ./$(program) 32 128 64 64 32 100

@@ -57,10 +57,16 @@ struct Carver {
     seam[h-1]=selected;
     for(int r=h-2;r>=0;--r) {
       int mid=selected;
-      if(mid>0 && M[(size_t)r*w+mid-1]<M[(size_t)r*w+selected]) selected=mid-1;
+      // Use the same weighted edges as compute_M, at the fixed destination.
+      // Strict comparisons retain the center, left, right tie order.
+      const Cost edge=costs[(size_t)(r+1)*w+mid];
+      int best=M[(size_t)r*w+mid]+edge.up;
+      if(mid>0 && M[(size_t)r*w+mid-1]+edge.left<best) {
+        selected=mid-1;best=M[(size_t)r*w+mid-1]+edge.left;
+      }
       // CUDA tests mid != current_w, which reads outside the active row.
       // Restrict the candidate to the image's actual right boundary.
-      if(mid+1<current_w && M[(size_t)r*w+mid+1]<M[(size_t)r*w+selected]) selected=mid+1;
+      if(mid+1<current_w && M[(size_t)r*w+mid+1]+edge.right<best) selected=mid+1;
       seam[r]=selected;
     }
   }

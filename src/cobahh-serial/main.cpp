@@ -38,12 +38,12 @@ int main(int argc, char *argv[])
 
   std::printf("initializing ... ");
   for (int i = 0; i < n; ++i) {
-    ge[i] = ref_ge[i] = 0.15f + ((std::rand() % 2 == 0) ? 0.1f : -0.1f);
-    gi[i] = ref_gi[i] = 0.25f + ((std::rand() % 2 == 0) ? 0.2f : -0.2f);
-    h[i] = ref_h[i] = 0.35f + ((std::rand() % 2 == 0) ? 0.3f : -0.3f);
-    m[i] = ref_m[i] = 0.45f + ((std::rand() % 2 == 0) ? 0.4f : -0.4f);
-    nn[i] = ref_n[i] = 0.55f + ((std::rand() % 2 == 0) ? 0.5f : -0.5f);
-    v[i] = ref_v[i] = 0.65f + ((std::rand() % 2 == 0) ? 0.6f : -0.6f);
+    ge[i] = ref_ge[i] = 0.15f + ((std::rand() % 2 == 0) ? 0.1 : -0.1);
+    gi[i] = ref_gi[i] = 0.25f + ((std::rand() % 2 == 0) ? 0.2 : -0.2);
+    h[i] = ref_h[i] = 0.35f + ((std::rand() % 2 == 0) ? 0.3 : -0.3);
+    m[i] = ref_m[i] = 0.45f + ((std::rand() % 2 == 0) ? 0.4 : -0.4);
+    nn[i] = ref_n[i] = 0.55f + ((std::rand() % 2 == 0) ? 0.5 : -0.5);
+    v[i] = ref_v[i] = 0.65f + ((std::rand() % 2 == 0) ? 0.6 : -0.6);
     lastspike[i] = 1.0f / (std::rand() % 1000 + 1);
     not_refract[i] = ref_not_refract[i] = 0;
   }

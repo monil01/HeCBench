@@ -231,6 +231,14 @@ int main(int argc, char* argv[]) {
     std::cout << "Average kernel execution time " << (ktime * 1e-3f) / nIterations << " (us)\n";
   }
 
+  // On even timestep counts the newest field is in prev_base.
+  // Rotate ownership before output and CPU reinitialization.
+  if ((nIterations % 2) == 0) {
+    float* swap = prev_base;
+    prev_base = next_base;
+    next_base = swap;
+  }
+
   // Output final wavefield (computed by device) to binary file
   std::ofstream outFile;
   outFile.open("wavefield_snapshot.bin", std::ios::out | std::ios::binary);
@@ -255,6 +263,13 @@ int main(int argc, char* argv[]) {
                   .count();
   std::cout << "CPU time: " << time << " ms" << std::endl;
   std::cout << std::endl;
+
+  // The CPU routine swaps only its local pointers.
+  if ((nIterations % 2) == 0) {
+    float* swap = prev_base;
+    prev_base = next_cpu;
+    next_cpu = swap;
+  }
 
   std::cout << "Check difference between final wavefields computed in device and host"
             << std::endl;

@@ -98,14 +98,21 @@ int read_file(
       for(j=0; j<data_cols; j++){
         int scanned = fscanf(fid, "%f", &temp);
         if (scanned != 1) {
-          // Tracked16-value dataset: legacy fscanf repeats its last value.
+          // The authentic16-value file uses the original author CPU schema.
           if (!(legacy_parameter_tail && data_rows == 18 && data_cols == 1 &&
                 i == 16 && scanned == EOF)) {
             fprintf(stderr, "ERROR: malformed or incomplete input %s\n", filename);
             fclose(fid); return 0;
           }
-          input[16] = input[17] = temp;
-          fprintf(stderr, "NOTE: legacy16-value parameters: repeated final value for slots16/17\n");
+          // CPU16: cycleLength, then three five-field CaM compartments.
+          // Internal18: the compartments, cycleLength, K, Mg. Complete18
+          // input retains this existing layout; only the16-value adapter maps.
+          fp cycle_length = input[0];
+          for (int field = 0; field < 15; ++field) input[field] = input[field+1];
+          input[15] = cycle_length;
+          input[16] = 135; // Original author CPU fixed intracellular K.
+          input[17] = 1;   // Original author CPU fixed intracellular Mg.
+          fprintf(stderr, "NOTE: author CPU16 parameters normalized to internal18 schema (K135/Mg1)\n");
           i = data_rows - 1;
           break;
         }

@@ -22,7 +22,12 @@ x-fastest thread order, making sums deterministic. GPU scheduling can change
 its reservation order, triangle index sum, and float coordinate sums; the
 original stdout exposes only exact counts. Float contraction is disabled.
 
-The original four count constants and output labels are preserved. The CPU
+The original four count constants and output labels are preserved. An untimed
+count oracle also derives the gold for dimension-only verification copies:
+it enumerates conventional edge endpoint signs and triangle-table lengths
+from the double-precision analytical field, without packed edge/rank data.
+At N=1024 that oracle must additionally match the original four constants.
+The rendering kernels, float arithmetic and timed region are unchanged. The CPU
 also checks finite coordinate sums on every repetition and exits nonzero on
 FAIL. Nonpositive, malformed, negative and overflowing repetition arguments
 are rejected (CUDA's atoi contract has undefined/invalid behavior there).

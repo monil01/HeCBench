@@ -115,7 +115,7 @@ struct identity {
  void assignOld2NewConsecutiveIds(const uint32 * vOldIds, int * vOld2NewIdConsecutive, 
                                             int nPIs, int nObjsNew) {
     int idx = workBlock.x * workWidth.x + workItem.x;
-    if (idx <= nPIs + 1) {
+    if (idx <= nPIs) {
         vOld2NewIdConsecutive[idx] = idx;
     } else if (idx < nObjsNew) {
         uint32 nodeIdOld = vOldIds[idx - nPIs - 1];

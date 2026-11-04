@@ -1,7 +1,7 @@
-add_hecbench_benchmark(
-    NAME ntt
-    MODEL serial
-    SOURCES main.cpp
-    CATEGORIES algorithms
-    INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/../ntt-cuda"
-)
+cmake_minimum_required(VERSION 3.16)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(ntt_serial LANGUAGES CXX)
+endif()
+add_executable(ntt-serial main.cpp)
+target_compile_features(ntt-serial PRIVATE cxx_std_17)
+target_include_directories(ntt-serial PRIVATE ../ntt-cuda)

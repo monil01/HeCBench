@@ -27,17 +27,19 @@ static bool compare(const float *refData, const float *data,
 {
   float error = 0.0f;
   float ref = 0.0f;
-  for(int i = 1; i < length; ++i)
+  bool identical = true;
+  for(int i = 0; i < length; ++i)
   {
     float diff = refData[i] - data[i];
+    identical = identical && refData[i] == data[i];
     //if (diff != 0) printf("mismatch @%d: %f %f\n", i, refData[i] , data[i]);
     error += diff * diff;
     ref += refData[i] * refData[i];
   }
   float normRef = sqrtf((float) ref);
-  if (fabs((float) ref) < 1e-7f)
+  if (ref == 0.0f)
   {
-    return false;
+    return identical;
   }
   float normError = sqrtf((float) error);
   error = normError / normRef;

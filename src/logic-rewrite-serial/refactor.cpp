@@ -899,22 +899,16 @@ choiceReorder(int * vFanin0New, int * vFanin1New, int * vResynInd, int * vChoice
             assert(vhFanin0New[vhNewInd[i]] == -1 && vhFanin1New[vhNewInd[i]] == -1);
             
             int lit, propLit;
-            if (isRedundantNode(AigNodeID(vhFanin0[i]), nPIs, vhFanin0, vhFanin1)) {
-                propLit = vhFanin1[AigNodeID(vhFanin0[i])]; 
-                propLit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(propLit)], AigNodeIsComplement(propLit));
-                lit = dUtils::AigNodeNotCond(propLit, AigNodeIsComplement(vhFanin0[i]));
-            } else
-                lit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(vhFanin0[i])], 
-                                             AigNodeIsComplement(vhFanin0[i]));
+            propLit = vhFanin0[i];
+            while (isRedundantNode(AigNodeID(propLit), nPIs, vhFanin0, vhFanin1))
+                propLit = dUtils::AigNodeNotCond(vhFanin1[AigNodeID(propLit)], AigNodeIsComplement(propLit));
+            lit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(propLit)], AigNodeIsComplement(propLit));
             vhFanin0New[vhNewInd[i]] = lit;
 
-            if (isRedundantNode(AigNodeID(vhFanin1[i]), nPIs, vhFanin0, vhFanin1)) {
-                propLit = vhFanin1[AigNodeID(vhFanin1[i])]; 
-                propLit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(propLit)], AigNodeIsComplement(propLit));
-                lit = dUtils::AigNodeNotCond(propLit, AigNodeIsComplement(vhFanin1[i]));
-            } else
-                lit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(vhFanin1[i])], 
-                                             AigNodeIsComplement(vhFanin1[i]));
+            propLit = vhFanin1[i];
+            while (isRedundantNode(AigNodeID(propLit), nPIs, vhFanin0, vhFanin1))
+                propLit = dUtils::AigNodeNotCond(vhFanin1[AigNodeID(propLit)], AigNodeIsComplement(propLit));
+            lit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(propLit)], AigNodeIsComplement(propLit));
             vhFanin1New[vhNewInd[i]] = lit;
 
             if (vhFanin0New[vhNewInd[i]] > vhFanin1New[vhNewInd[i]]) {
@@ -944,13 +938,10 @@ choiceReorder(int * vFanin0New, int * vFanin1New, int * vResynInd, int * vChoice
         int lit, propLit;
         assert(!vhDeleted[oldId]);
 
-        if (isRedundantNode(oldId, nPIs, vhFanin0, vhFanin1)) {
-            
-            propLit = vhFanin1[oldId];
-            propLit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(propLit)], AigNodeIsComplement(propLit));
-            lit = dUtils::AigNodeNotCond(propLit, AigNodeIsComplement(pOuts[i]));
-        } else
-            lit = dUtils::AigNodeLitCond(vhNewInd[oldId], AigNodeIsComplement(pOuts[i]));
+        propLit = pOuts[i];
+        while (isRedundantNode(AigNodeID(propLit), nPIs, vhFanin0, vhFanin1))
+            propLit = dUtils::AigNodeNotCond(vhFanin1[AigNodeID(propLit)], AigNodeIsComplement(propLit));
+        lit = dUtils::AigNodeLitCond(vhNewInd[AigNodeID(propLit)], AigNodeIsComplement(propLit));
         
         vhOutsNew[i] = lit;
     }

@@ -7,6 +7,40 @@
 #include "./util/graphics/graphics.h"
 #include "./util/graphics/resize.h"
 
+// Preserve the source's 256-lane reduction order, including partial blocks.
+// Every level addresses its inputs with the level's stride (mul).
+static void reduce_statistics(fp* sums, fp* sums2, long count) {
+  long stride = 1;
+  while (count > 1) {
+    const long blocks = (count + NUMBER_THREADS - 1) / NUMBER_THREADS;
+    for (long block = 0; block < blocks; ++block) {
+      const long start = block * NUMBER_THREADS;
+      const int valid = (int)((count - start < NUMBER_THREADS)
+                             ? count - start : NUMBER_THREADS);
+      fp a[NUMBER_THREADS], b[NUMBER_THREADS];
+      for (int lane = 0; lane < valid; ++lane) {
+        a[lane] = sums[(start + lane) * stride];
+        b[lane] = sums2[(start + lane) * stride];
+      }
+      int prefix = 1;
+      while (prefix * 2 <= valid) prefix *= 2;
+      for (int width = 2; width <= prefix; width *= 2)
+        for (int lane = width - 1; lane < prefix; lane += width) {
+          a[lane] += a[lane - width / 2];
+          b[lane] += b[lane - width / 2];
+        }
+      for (int lane = prefix; lane < valid; ++lane) {
+        a[prefix - 1] += a[lane];
+        b[prefix - 1] += b[lane];
+      }
+      sums[start * stride] = a[prefix - 1];
+      sums2[start * stride] = b[prefix - 1];
+    }
+    count = blocks;
+    stride *= NUMBER_THREADS;
+  }
+}
+
 int main(int argc, char* argv []) {
 
   // times
@@ -147,14 +181,11 @@ int main(int argc, char* argv []) {
   time[7] = std::chrono::steady_clock::now();
 
   for (iter=0; iter<niter; iter++){ // do for the number of iterations input parameter
-    fp sum = 0;
-    fp sum2 = 0;
     for (int ei = 0; ei < Ne; ei++) {
-      sum += image[ei];
-      sum2 += image[ei] * image[ei];
+      sums[ei] = image[ei];
+      sums2[ei] = image[ei] * image[ei];
     }
-    sums[0] = sum;
-    sums2[0] = sum2;
+    reduce_statistics(sums, sums2, Ne);
 
     // calculate statistics
 

@@ -4,54 +4,17 @@
 #include <algorithm>
 #include <chrono>
 #include <vector>
+#include <cerrno>
+#include <climits>
+#include <cstdint>
 #include "reference.h"
 
-void test (
-    size_t numNeurons, int neurons_per_item, float dt,
-    float*__restrict encode_result,
-    float*__restrict voltage_array,
-    float*__restrict reftime_array,
-    float tau_rc, float tau_ref,
-    float*__restrict bias,
-    float*__restrict gain,
-    float*__restrict spikes)
-{
-  for (size_t i = 0; i < numNeurons; i++)
-  {
-    int neuron_index = i % neurons_per_item;
-    int item_index = i / neurons_per_item;
+#include "kernels.h"
+#include "state_io.h"
 
-    float voltage = voltage_array[i];
-    float ref_time = reftime_array[i];
-    float current = bias[neuron_index] + gain[neuron_index] * encode_result[item_index];
-    float dV, spike, mult;
-
-    dV = -expm1f(-dt / tau_rc) * (current - voltage);
-    voltage = fmaxf(voltage + dV, 0.f);
-
-    ref_time -= dt;
-
-    mult = ref_time;
-    mult *= -1.f / dt;
-    mult += 1.f;
-
-    mult = fminf(mult, 1.f);
-    mult = fmaxf(mult, 0.f);
-
-    voltage *= mult;
-
-    if(voltage > 1.f){
-      spike = 1.f / dt;
-      ref_time = tau_ref + dt * (1.f - (voltage - 1.f) / dV);
-      voltage = 0.f;
-    }else{
-      spike = 0.f;
-    }
-
-    reftime_array[i] = ref_time;
-    voltage_array[i] = voltage;
-    spikes[i] = spike;
-  }
+static int positiveInt(const char *text) {
+  errno=0; char *end=nullptr; long value=strtol(text,&end,10);
+  return errno || end==text || *end || value<=0 || value>INT_MAX ? 0 : static_cast<int>(value);
 }
 
 int main(int argc, char* argv[]) {
@@ -59,9 +22,13 @@ int main(int argc, char* argv[]) {
     printf("Usage: %s <neurons per item> <num_items> <num_steps>\n", argv[0]);
     return 1;
   }
-  const int neurons_per_item = atoi(argv[1]);
-  const int num_items = atoi(argv[2]);
-  const int num_steps = atoi(argv[3]);
+  const int neurons_per_item = positiveInt(argv[1]);
+  const int num_items = positiveInt(argv[2]);
+  const int num_steps = positiveInt(argv[3]);
+  if(!neurons_per_item || !num_items || !num_steps ||
+     static_cast<size_t>(neurons_per_item)>SIZE_MAX/static_cast<size_t>(num_items)/sizeof(float)) {
+    fprintf(stderr,"Positive dimensions/steps and safe allocation sizes required\n"); return 1;
+  }
 
   const size_t num_neurons = (size_t)neurons_per_item * num_items;
   const size_t neurons_size = num_neurons * sizeof(float);
@@ -85,6 +52,12 @@ int main(int argc, char* argv[]) {
   float* voltage_host = (float*) malloc (neurons_size);
   float* reftime_host = (float*) malloc (neurons_size);
   float* spikes_host = (float*) malloc (neurons_size);;
+  if(!encode_result || !bias || !gain || !voltage || !reftime || !spikes ||
+     !voltage_host || !reftime_host || !spikes_host) {
+    fprintf(stderr,"Allocation failed\n");
+    free(encode_result); free(bias); free(gain); free(voltage); free(reftime);
+    free(spikes); free(voltage_host); free(reftime_host); free(spikes_host); return 1;
+  }
 
   srand(123);
   for (int i = 0; i < num_items; i++) {
@@ -98,6 +71,13 @@ int main(int argc, char* argv[]) {
     bias[i] = rand() / (float)RAND_MAX;
     gain[i] = rand() / (float)RAND_MAX + 0.5f;
   }
+
+  const int shape[]={neurons_per_item,num_items,num_steps};
+  const float params[]={dt,tau_rc,tau_ref};
+  saveState("shape.i32",shape,sizeof(shape)); saveState("params.f32",params,sizeof(params));
+  saveState("encode.f32",encode_result,items_size);
+  saveState("bias.f32",bias,neurons_per_item_size); saveState("gain.f32",gain,neurons_per_item_size);
+  saveState("initial-voltage.f32",voltage,neurons_size); saveState("initial-reftime.f32",reftime,neurons_size);
 
   {
     auto start = std::chrono::steady_clock::now();
@@ -121,6 +101,9 @@ int main(int argc, char* argv[]) {
     printf("Average kernel execution time: %f (us)\n", (elapsed_time * 1e-3) / num_steps);
   }
 
+  saveState("voltage.f32",voltage,neurons_size); saveState("reftime.f32",reftime,neurons_size);
+  saveState("spikes.f32",spikes,neurons_size);
+
   for(int step = 0; step < num_steps; step++) {
     reference(num_neurons,
         neurons_per_item,
@@ -136,6 +119,9 @@ int main(int argc, char* argv[]) {
   }
 
   size_t num_spikes = 0, num_spikes_host = 0;
+  saveState("source-voltage.f32",voltage_host,neurons_size);
+  saveState("source-reftime.f32",reftime_host,neurons_size);
+  saveState("source-spikes.f32",spikes_host,neurons_size);
   std::vector<float> reftime_on_spike, reftime_on_spike_host;
   for (size_t i = 0; i < num_neurons; i++) {
     if (spikes[i] == 1.f / dt) {
@@ -171,5 +157,5 @@ int main(int argc, char* argv[]) {
   free(spikes);
   free(spikes_host);
 
-  return 0;
+  return ok ? 0 : 1;
 }

@@ -10,7 +10,7 @@ inline void test(double *d, const long int n) {
 }
 
 inline int run_pingpong(const char *label) {
-  for (int exp = 16; exp <= 22; exp++) {
+  for (int exp = 16; exp <= 27; exp++) {
     long int N = 1L << exp;
     std::vector<double> rank0(N, 0.0);
     std::vector<double> rank1(N, 0.0);

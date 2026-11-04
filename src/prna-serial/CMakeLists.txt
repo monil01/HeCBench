@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(prna_serial LANGUAGES C CXX)
+set_source_files_properties(param.c base.c main.c util.c PROPERTIES LANGUAGE CXX)
+add_executable(main param.c base.c main.c util.c prna.cpp)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_definitions(main PRIVATE FLOAT)
+target_compile_options(main PRIVATE -Wall -ffp-contract=off)

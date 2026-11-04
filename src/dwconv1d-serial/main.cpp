@@ -45,15 +45,13 @@ static void backward(const std::vector<float>& w, const std::vector<float>& k,
       for (int u = 0; u <= q; ++u) s = std::fma(g[base+T-1-q+u], k[base+u], s);
       batch_dw[base+q] = s;
     }
-    // CUDA gk lane u: sum_q w[q]*g[T-1+u-q].
+    // Input Jacobian dot product in the original RUN_PYTORCH verifier's
+    // ascending kernel order. Separate FP32 products avoid the CUDA lane
+    // rotation/FMA cancellation that fails the designated allclose check.
     for (int u = 0; u < T; ++u) {
       float s = 0.f;
-      // Source common four-lane loop precedes the lane-specific lower tails.
-      const int anchor = (u/4)*4;
-      for (int q = anchor+3; q < T; ++q)
-        s = std::fma(g[base+T-1+u-q], w[c*T+q], s);
-      for (int q = u; q < anchor+3 && q < T; ++q)
-        s = std::fma(g[base+T-1+u-q], w[c*T+q], s);
+      for (int q = u; q < T; ++q)
+        s += g[base+T-1+u-q] * w[c*T+q];
       dk[base+u] = s;
     }
   }

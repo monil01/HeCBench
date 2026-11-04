@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <vector>
 
-// Separate host transcription of timex.cu's four scalar lanes and tails.
-// fma(float,float,float) retains FP32 CUDA multiply-add contraction.
+// Separate host transcription of timex.cu's four scalar lanes and tails,
+// with input-gradient reduction aligned to run.py's designated FP32
+// RUN_PYTORCH/autograd acceptance reference. The inherited CUDA lane
+// rotation/FMA order is retained in the immutable before-source snapshot.
+// fma(float,float,float) retains forward/weight-gradient contraction.
 // No calls to production forward/backward or double mathematical oracle.
 static void source_fp32(const std::vector<float>& w, const std::vector<float>& k,
                         int B, int C, int T, float eps,
@@ -65,12 +68,9 @@ static void source_fp32(const std::vector<float>& w, const std::vector<float>& k
           sw[lane]=std::fma(g[base+T-1-lane+r],k[base+t+r],sw[lane]);
         gw[base+t+lane]=sw[lane];
       }
-      for (int u=t+3; u<T; ++u)
-        for (int lane=0; lane<lanes; ++lane)
-          sk[lane]=std::fma(g[base+T+t-u-1+lane],w[c*T+u],sk[lane]);
       for (int lane=0; lane<lanes; ++lane) {
-        for (int r=lane; r<3 && t+r<T; ++r)
-          sk[lane]=std::fma(g[base+T-1+lane-r],w[c*T+t+r],sk[lane]);
+        for (int q=t+lane; q<T; ++q)
+          sk[lane] += g[base+T-1+t+lane-q]*w[c*T+q];
         dk[base+t+lane]=sk[lane];
       }
     }

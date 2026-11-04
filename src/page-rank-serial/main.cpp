@@ -57,6 +57,8 @@ int *random_pages(int n, unsigned int *noutlinks, int divisor){
       if(i!=j && (abs(rand())%divisor == 0)){
         pages[(size_t)i*n+j] = 1;
         noutlinks[i] += 1;
+      } else {
+        pages[(size_t)i*n+j] = 0;
       }
     }
 
@@ -153,6 +155,9 @@ int main(int argc, char *argv[]) {
   pages = random_pages(n,noutlinks,divisor);
   init_array(page_ranks, n, 1.0f / (float) n);
 
+  float *reference_ranks = (float*)malloc(rank_size);
+  memcpy(reference_ranks, page_ranks, rank_size);
+
   float *diffs;
   diffs  = (float*) malloc(rank_size);
   memset(diffs, 0, rank_size);
@@ -195,8 +200,8 @@ int main(int argc, char *argv[]) {
 
   memset(diffs, 0, rank_size);
   for (t=1; t<=iter && max_diff_ref>=thresh; ++t) {
-    map_ref(pages, page_ranks, maps, noutlinks, n);
-    reduce_ref(page_ranks, maps, n, diffs);
+    map_ref(pages, reference_ranks, maps, noutlinks, n);
+    reduce_ref(reference_ranks, maps, n, diffs);
     max_diff_ref = maximum_dif(diffs, n);
   }
   bool ok = fabsf(max_diff - max_diff_ref) < 1e-3f;
@@ -205,6 +210,7 @@ int main(int argc, char *argv[]) {
   free(pages);
   free(maps);
   free(page_ranks);
+  free(reference_ranks);
   free(noutlinks);
   free(diffs);
   return 0;

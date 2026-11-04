@@ -105,7 +105,9 @@ int main(int argc,char **argv) {
     float dt=compute_dt_sch(cx,cy,cz),vpall=POW2(2000.f*dt);
     for(llint i=0;i<n;++i)for(llint j=0;j<n;++j)for(llint k=0;k<n;++k)
       vp[IDX3_grid(i,j,k,grid)]=vpall;
-    gaussian_source(steps,dt,source);init_eta(grid,dt,eta);
+    // Injection consumes source[1..steps]. Generate the same analytic waveform
+    // through that final index; the original CUDA allocation omitted this sample.
+    gaussian_source(steps+1,dt,source);init_eta(grid,dt,eta);
     target_init(grid,steps,u,v,phi,eta,cx,cy,cz,vp,source);
     timespec begin,end;clock_gettime(CLOCK_MONOTONIC,&begin);double kernel=0;
     try {

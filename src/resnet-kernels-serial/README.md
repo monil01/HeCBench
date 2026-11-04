@@ -43,8 +43,9 @@ Valid output rows/columns 12 and 13 need only input indices 12..15, so the
 extension leaves the intended direct-convolution result unchanged. Bitwise
 equivalence to undefined CUDA accesses cannot be established.
 
-Mode 5 deliberately retains `kernel_256_one_1024`'s indexing: scale and bias
-use `oc % 256` for every output group. Mode 3 uses the full output-channel index.
+Mode 5 uses `kernel_256_one_1024`'s full affine index:
+`part * 256 + in_channel == oc`. Scale and bias are distinct for every output
+group, as in mode 3. The serial kernel and its optional oracle use this index.
 The ordinary unused `bias_128.bin` load is retained. No standalone convolution
 bias is added; the CUDA kernels only apply the folded scale and bias.
 

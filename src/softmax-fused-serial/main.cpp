@@ -14,14 +14,13 @@ static bool native_check(const std::vector<uint16_t>& output,
     const float a=decode(output[i],dtype), b=decode(expected[i],dtype);
     if (!std::isfinite(a) || !std::isfinite(b)) ++nonfinite;
     const float error=std::fabs(a-b);
-    // Exact source native predicate: NaN differences do not satisfy >1e-3.
-    if (error>1e-3f) {
+    if (!std::isfinite(a) || !std::isfinite(b) || error>1e-3f) {
       if (ok) std::printf("Mismatch at index %zu: %f %f\n",i,a,b);
       ok=false;
     }
     maximum_error=std::fmax(maximum_error,error);
   }
-  std::printf("Check: max finite error %.9g; nonfinite pairs %zu (source predicate retained)\n",maximum_error,nonfinite);
+  std::printf("Check: max finite error %.9g; nonfinite pairs %zu\n",maximum_error,nonfinite);
   std::puts(ok ? "PASS" : "FAIL");
   return ok;
 }

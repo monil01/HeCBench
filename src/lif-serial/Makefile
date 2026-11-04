@@ -1,17 +1,22 @@
 CXX ?= g++
-CXXFLAGS ?= -std=c++17 -O3 -Wall
+CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra
+CXXFLAGS += -fno-lto -fno-tree-vectorize -fno-tree-slp-vectorize
 LDFLAGS ?= -lm
 TARGET = main
 
 all: $(TARGET)
 
-$(TARGET): main.cpp reference.h
-	$(CXX) $(CXXFLAGS) main.cpp -o $@ $(LDFLAGS)
+$(TARGET): main.cpp kernels.cpp kernels.h state_io.h reference.h Makefile
+	$(CXX) $(CXXFLAGS) -c main.cpp -o main.o
+	$(CXX) $(CXXFLAGS) -c kernels.cpp -o kernels.o
+	$(CXX) $(CXXFLAGS) main.o kernels.o -o $@ $(LDFLAGS)
 
 run: $(TARGET)
-	./$(TARGET) 256 8 32
+	./$(TARGET) 10000 32 30000
 
 clean:
-	rm -f $(TARGET) *.o
+	rm -f $(TARGET) main.o kernels.o
 
-.PHONY: all run clean
+.PHONY: all run clean check
+check:
+	python3 check/gates.py

@@ -42,6 +42,15 @@ static void stencil3d_serial(const Real *psi, Real *npsi,
               sigmaY[sidx(x,y+1,z,1,nx,ny,nz)] * yd +
               sigmaY[sidx(x,y+1,z,2,nx,ny,nz)] * zd;
 
+        xd = (-psi[idx(x-1,y-1,z,nx,ny,nz)] - psi[idx(x-1,y,z,nx,ny,nz)]
+            + psi[idx(x+1,y-1,z,nx,ny,nz)] + psi[idx(x+1,y,z,nx,ny,nz)]) / 4.f;
+        yd = -psi[idx(x,y-1,z,nx,ny,nz)] + psi[idx(x,y,z,nx,ny,nz)];
+        zd = (-psi[idx(x,y-1,z-1,nx,ny,nz)] + psi[idx(x,y-1,z+1,nx,ny,nz)]
+            - psi[idx(x,y,z-1,nx,ny,nz)] + psi[idx(x,y,z+1,nx,ny,nz)]) / 4.f;
+        dV -= sigmaY[sidx(x,y,z,0,nx,ny,nz)] * xd +
+              sigmaY[sidx(x,y,z,1,nx,ny,nz)] * yd +
+              sigmaY[sidx(x,y,z,2,nx,ny,nz)] * zd;
+
         xd = (-psi[idx(x-1,y,z,nx,ny,nz)] - psi[idx(x-1,y,z+1,nx,ny,nz)]
             + psi[idx(x+1,y,z,nx,ny,nz)] + psi[idx(x+1,y,z+1,nx,ny,nz)]) / 4.f;
         yd = (-psi[idx(x,y-1,z,nx,ny,nz)] - psi[idx(x,y-1,z+1,nx,ny,nz)]
@@ -50,6 +59,24 @@ static void stencil3d_serial(const Real *psi, Real *npsi,
         dV += sigmaZ[sidx(x,y,z+1,0,nx,ny,nz)] * xd +
               sigmaZ[sidx(x,y,z+1,1,nx,ny,nz)] * yd +
               sigmaZ[sidx(x,y,z+1,2,nx,ny,nz)] * zd;
+
+        xd = (-psi[idx(x-1,y,z-1,nx,ny,nz)] - psi[idx(x-1,y,z,nx,ny,nz)]
+            + psi[idx(x+1,y,z-1,nx,ny,nz)] + psi[idx(x+1,y,z,nx,ny,nz)]) / 4.f;
+        yd = (-psi[idx(x,y-1,z-1,nx,ny,nz)] - psi[idx(x,y-1,z,nx,ny,nz)]
+            + psi[idx(x,y+1,z-1,nx,ny,nz)] + psi[idx(x,y+1,z,nx,ny,nz)]) / 4.f;
+        zd = -psi[idx(x,y,z-1,nx,ny,nz)] + psi[idx(x,y,z,nx,ny,nz)];
+        dV -= sigmaZ[sidx(x,y,z,0,nx,ny,nz)] * xd +
+              sigmaZ[sidx(x,y,z,1,nx,ny,nz)] * yd +
+              sigmaZ[sidx(x,y,z,2,nx,ny,nz)] * zd;
+
+        xd = -psi[idx(x,y,z,nx,ny,nz)] + psi[idx(x+1,y,z,nx,ny,nz)];
+        yd = (-psi[idx(x,y-1,z,nx,ny,nz)] + psi[idx(x,y+1,z,nx,ny,nz)]
+            - psi[idx(x+1,y-1,z,nx,ny,nz)] + psi[idx(x+1,y+1,z,nx,ny,nz)]) / 4.f;
+        zd = (-psi[idx(x,y,z-1,nx,ny,nz)] + psi[idx(x,y,z+1,nx,ny,nz)]
+            - psi[idx(x+1,y,z-1,nx,ny,nz)] + psi[idx(x+1,y,z+1,nx,ny,nz)]) / 4.f;
+        dV += sigmaX[sidx(x+1,y,z,0,nx,ny,nz)] * xd +
+              sigmaX[sidx(x+1,y,z,1,nx,ny,nz)] * yd +
+              sigmaX[sidx(x+1,y,z,2,nx,ny,nz)] * zd;
 
         npsi[idx(x,y,z,nx,ny,nz)] = dV;
       }

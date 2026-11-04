@@ -1,8 +1,8 @@
-# fft-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME fft
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES math
-)
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(fft_serial LANGUAGES CXX)
+endif()
+add_executable(fft-serial main.cpp)
+target_compile_features(fft-serial PRIVATE cxx_std_17)
+add_executable(fft-accuracy accuracy.cpp)
+target_compile_features(fft-accuracy PRIVATE cxx_std_17)

@@ -128,8 +128,8 @@ void resize_image (
 
   for(size_t i = 0; i < in_size; i++) in_images[i] = static_cast<T>((i+1) % 13);
 
-  const float fx = in_width / out_width;
-  const float fy = in_height / out_height;
+  const float fx = static_cast<float>(in_width) / out_width;
+  const float fy = static_cast<float>(in_height) / out_height;
   {
     auto start = std::chrono::steady_clock::now();
 
@@ -138,13 +138,13 @@ void resize_image (
       for (int i = 0; i < repeat; i++) {
         resize_bilinear<T, 8>(
           out_images, out_size, out_height, out_width,
-          in_images, in_height, in_width, fx, fy, true);
+          in_images, in_height, in_width, fy, fx, true);
       }
     } else {
       for (int i = 0; i < repeat; i++) {
         resize<T, 8>(
           out_images, out_size, out_height, out_width,
-          in_images, in_height, in_width, fx, fy, true, true);
+          in_images, in_height, in_width, fy, fx, true, true);
       }
     }
 

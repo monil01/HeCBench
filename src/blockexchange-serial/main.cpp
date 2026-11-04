@@ -21,7 +21,8 @@ int main(int argc, char** argv) {
         for (size_t thread = 0; thread < 256; ++thread) {
           const size_t source = base + item * 256 + thread;
           const size_t destination = base + thread * 4 + item;
-          if (source < base + valid && destination < base + valid) output[destination] = input[source];
+          if (destination < base + valid)
+            output[destination] = source < base + valid ? input[source] : 0;
         }
     }
   }

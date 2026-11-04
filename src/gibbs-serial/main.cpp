@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include "xorwow.h"
 
 #define PI 3.14159265359f
 
@@ -11,7 +12,6 @@ namespace {
 float rnorm() {
   float U1 = rand() / float(RAND_MAX);
   float U2 = rand() / float(RAND_MAX);
-  if (U1 == 0.0f) U1 = 1.0f / float(RAND_MAX);
   return sqrtf(-2 * logf(U1)) * cosf(2 * PI * U2);
 }
 
@@ -27,7 +27,6 @@ float rgamma(float a, float b) {
       if (Z > -1.f / c) {
         V = powf(1.f + c * Z, 3.f);
         float U = rand() / (float)RAND_MAX;
-        if (U == 0.0f) U = 1.0f / float(RAND_MAX);
         flag = logf(U) > (0.5f * Z * Z + d - d * V + d * logf(V));
       }
     }
@@ -35,7 +34,6 @@ float rgamma(float a, float b) {
   } else {
     x = rgamma(a + 1.f, b);
     float U = rand() / (float)RAND_MAX;
-    if (U == 0.0f) U = 1.0f / float(RAND_MAX);
     x = x * powf(U, 1.f / a);
   }
   return x;
@@ -50,13 +48,12 @@ float sample_a(float a, float b, int N, float log_sum) {
                                N * (proposal - a) * logf(b) -
                                N * (lgamma(proposal) - lgamma(a));
   float U = rand() / float(RAND_MAX);
-  if (U == 0.0f) U = 1.0f / float(RAND_MAX);
 
   if (logf(U) < log_acceptance_ratio) {
-    sigma *= 1.1f;
+    sigma *= 1.1;
     return proposal;
   }
-  sigma /= 1.1f;
+  sigma /= 1.1;
   return a;
 }
 
@@ -64,6 +61,23 @@ float sample_b(float a, int N, float flat_sum) {
   float hyperA = N * a + 1;
   float hyperB = flat_sum;
   return rgamma(hyperA, hyperB);
+}
+
+// Literal original theta gamma sampler with the per-row cuRAND HOST API state.
+float rgamma(gibbs_rng::State& state, float a, float b) {
+  float d = a - 1.f / 3.f;
+  float c = 1.f / sqrtf(9.f * d);
+  bool flag = true;
+  float V;
+  while (flag) {
+    float Z = state.normal();
+    if (Z > -1.f / c) {
+      V = powf(1.f + c * Z, 3.f);
+      float U = state.uniform();
+      flag = logf(U) > (0.5f * Z * Z + d - d * V + d * logf(V));
+    }
+  }
+  return d * V / b;
 }
 
 }  // namespace
@@ -102,6 +116,10 @@ int main(int argc, char *argv[]) {
   }
   fclose(fp);
 
+  auto rng = gibbs_rng::initialize(N, seed);
+  const int nSumBlocks = (N + 255) / 256;
+  std::vector<float> host_fpsum(nSumBlocks), host_lpsum(nSumBlocks);
+
   float a = 20;
   float b = 1;
   double mean_a = 0.0;
@@ -110,23 +128,38 @@ int main(int argc, char *argv[]) {
 
   for (int i = 0; i < trials; i++) {
     auto start = std::chrono::steady_clock::now();
-    float flat_sum = 0.0f;
-    float log_sum = 0.0f;
     for (int id = 0; id < N; ++id) {
       const float hyperA = a + y[id];
       const float hyperB = b + n[id];
       theta[id] = (hyperA < 1.f)
-                      ? rgamma(hyperA + 1.f, hyperB) *
-                            powf(rand() / (float)RAND_MAX, 1.f / hyperA)
-                      : rgamma(hyperA, hyperB);
-      flat_sum += theta[id];
-      log_sum += logf(theta[id]);
+                      ? rgamma(rng[id], hyperA + 1.f, hyperB) *
+                            powf(rng[id].uniform(), 1.f / hyperA)
+                      : rgamma(rng[id], hyperA, hyperB);
+    }
+    // Original sum_blocks:256 lanes, zero padding, then the fixed halving tree.
+    for (int block = 0; block < nSumBlocks; ++block) {
+      std::array<float,256> flats{}, logs{};
+      for (int lane = 0; lane < 256; ++lane) {
+        int id = block * 256 + lane;
+        if (id < N) { flats[lane] = theta[id]; logs[lane] = logf(theta[id]); }
+      }
+      for (int offset = 128; offset; offset /= 2)
+        for (int lane = 0; lane < offset; ++lane) {
+          flats[lane] += flats[lane + offset];
+          logs[lane] += logs[lane + offset];
+        }
+      host_fpsum[block] = flats[0]; host_lpsum[block] = logs[0];
     }
     auto end = std::chrono::steady_clock::now();
     auto time =
         std::chrono::duration_cast<std::chrono::nanoseconds>(end - start)
             .count();
     total_time += time;
+
+    float flat_sum = 0.0f, log_sum = 0.0f;
+    for (int block = 0; block < nSumBlocks; ++block) {
+      flat_sum += host_fpsum[block]; log_sum += host_lpsum[block];
+    }
 
     a = sample_a(a, b, N, log_sum);
     mean_a += a;

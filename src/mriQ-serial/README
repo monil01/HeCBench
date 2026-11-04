@@ -1,0 +1,54 @@
+Scalar FP32 mriQ, original OMP/CUDA computePhiMag/pack/computeQ pipeline.
+
+    make
+    python3 fetch_data.py --upstream
+    make run
+
+IMPORTANT: the REQUIRED original128x128x128 standard is currently DATA-BLOCKED.
+Original tracked DVC archive MD513dd698212ba3e46f9ec08fe6a8c6e09/23523205bytes
+recovers input with numK=numX2097152,50331656bytes. Source field order requires
+67108872bytes: two complete PhiR/PhiI arrays are missing. The original README
+primary archive contains the IDENTICAL malformed file. No valid full standard
+PASS can be claimed, no zero/random Phi arrays or different shape substituted.
+Checked reader rejects before computations; original unchecked fread used
+uninitialized Phi values. See private data-provenance-complete.json/source audit.
+
+Original CLI ./main input.bin output_file, ONE pipeline pass, NOrepeat/RNG flag.
+Make run preserves canonical input bytes/shape and output_128, but rebases path
+from ../mriQ-cuda/datasets/... to ownedignored data/datasets/... so nonserial
+source/data remains untouched. No external/sharedcache/dvc-autostage writes.
+Input little-endian int32numK,numX then FP32kx,ky,kz,x,y,z,phiR,phiI. Output
+uint32numX then FP32Qr,Qi. Strict dimensions/bytecounts/finite/I/O/CLI guards.
+
+main.cpp includes computeQ.cpp as original; compile main.cpp+file.cc ONLY.
+Every input Phi norm FP32(real*real+imag*imag), all K records packed, Q arrays
+zeroed, every1024K tile copied, every valid logical256lane pixel processed, source
+pair-unrolled cosf/sinf terms accumulated in original source FP32order, output
+written exactly. Original -O3 -ffast-math retained; no authoredSIMD or automatic
+vectorization, newtemplates, threads, offload, cached output or skipped work.
+
+Original OMP kGlobalIndex was incorrectly shared outside pixel loop; CUDA kernel
+argument is private, now reset per pixel. Original odd total numK on full tiles
+could read ck[1024]; parity/bounds now use actual tile length. Defined even source
+path/odd single-tile arithmetic unchanged; undefined multi-tile tails tested by
+independent math, not represented as exact original undefined values. CUDA lacks
+rounded pixel tail guard; scalar OMP valid-pixel loop retains original bounds.
+
+Original timing excludes fileI/O/setup/Qzero/output; same computePhiMag/computeQ
+labels. No original native PASS predicate: port does not invent one. Host helpers
+owned locally, source exact schema/API with checked reads/writes/RAII cleanup.
+FP32 output nonfinite rejection uses rawbits (valid with source fast-math flags).
+
+accuracy.cpp tests55 complete pipeline shapes:45 defined shapes exact to actual
+CUDA source body CPU lift and10 corrected oddmulti-tile tails by independent
+longdouble Fourier math. 1/2/3,255/256/257,1023/1024/1025,2048/2049 sample and
+pixel boundaries; zero/quartercycle/cancellation/conjugate fixtures. Mathematical
+fixtures use default1e-3*max(1,|truth|), no production precision/tolerance changes.
+Authentic original32cube/64cube fixtures full source CPU arrays bit-exact; NOT
+substitutes for128standard. compare_gold.py preserves original upstream comparator
+rule diff<=1e-4*maxabs(reference) OR diff<0.002*abs(reference). All comparison
+tools/logs clearly distinguish fixture PASS from BLOCKED fullstandard.
+
+Lifecycle evidence/commands/exits/frozen hashes/checkpoint/manifest under
+.porting-state/porting_logs/mriQ-serial/. Coordinator reviews/commits; missing
+authentic complete128Phi data is the remaining standard blocker.

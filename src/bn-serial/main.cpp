@@ -218,6 +218,9 @@ int main(int argc, char** argv) {
   }
 
   if(completed!=ITER) ok=false;
+  const int stored=c<HIGHEST ? c : HIGHEST;
+  printf("Stored distinct accepted graphs: %d/%d\n",stored,HIGHEST);
+  if(!dump(evidence,"stored-count.bin",&stored,sizeof(stored))) ok=false;
   if(!dump(evidence,"best-graphs.bin",bestGraph,sizeof(bestGraph)) ||
      !dump(evidence,"best-scores.bin",maxScore,sizeof(maxScore))) ok=false;
   if(trace && fclose(trace)!=0) ok=false;
@@ -229,7 +232,7 @@ int main(int argc, char** argv) {
   free(D_parent);
   free(D_resP);
 
-  for(j=0;j<HIGHEST;j++){
+  for(j=0;j<stored;j++){
     fprintf(fpout,"score:%f\n",maxScore[j]);
     fprintf(fpout,"Best Graph:\n");
     for(int a=0;a<NODE_N;a++){

@@ -33,8 +33,8 @@ void ComputeFlowOMP(const float *I0, const float *I1, int width, int height,
   float *d_Iz = new float[pixelCount];
   //float *d_u = new float[pixelCount];
   //float *d_v = new float[pixelCount];
-  float *d_nu = new float[pixelCount];
-  float *d_nv = new float[pixelCount];
+  float *d_nu = new float[pixelCount]();
+  float *d_nv = new float[pixelCount]();
 
 
   int currentLevel = nLevels - 1;
@@ -117,8 +117,8 @@ void ComputeFlowOMP(const float *I0, const float *I1, int width, int height,
 
 
   for (int l = 0; l < nLevels; ++l) {
-    delete(pI0[l]);
-    delete(pI1[l]);
+    delete[] pI0[l];
+    delete[] pI1[l];
   }
 
 

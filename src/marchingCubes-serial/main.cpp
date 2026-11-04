@@ -8,6 +8,7 @@
 #include <limits>
 #include <vector>
 #include "tables.h"
+#include "count_reference.h"
 
 constexpr unsigned N = 1024, Nd2 = N / 2;
 constexpr unsigned gridXLv1 = (N - 1) / 15;
@@ -190,7 +191,11 @@ int main(int argc, char** argv) {
   Result r;
   unsigned countedBlockNumLv2 = 0;
   float time = 0;
-  bool ok = true;
+  // Generalize the source's explicitly problem-size-specific count gold.
+  // This independent oracle runs once, outside the timed rendering stages.
+  const count_reference::Counts expected = count_reference::counts(N);
+  bool ok = N != 1024 || (expected.blocks1 == 8296 && expected.blocks2 == 240380 &&
+                          expected.vertices == 4856560 && expected.triangles == 6101640);
   for (unsigned long iteration = 0; iteration < repeat; ++iteration) {
     r = Result{};
     computeMinMaxLv1(mm1); compactLv1(mm1, ids1);
@@ -202,8 +207,8 @@ int main(int argc, char** argv) {
     time += std::chrono::duration_cast<std::chrono::nanoseconds>(endTime-start).count();
     indexSink = r.indices;
     coordSink[0] = r.cx; coordSink[1] = r.cy; coordSink[2] = r.cz; coordSink[3] = r.zp;
-    ok = ok && ids1.size() == 8296 && ids2.size() == 240380 &&
-         r.vertices == 4856560 && r.triangles == 6101640 &&
+    ok = ok && ids1.size() == expected.blocks1 && ids2.size() == expected.blocks2 &&
+         r.vertices == expected.vertices && r.triangles == expected.triangles &&
          std::isfinite(r.cx) && std::isfinite(r.cy) &&
          std::isfinite(r.cz) && std::isfinite(r.zp);
     // Match the source's per-iteration level-two allocation lifetime.

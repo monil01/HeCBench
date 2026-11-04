@@ -44,7 +44,7 @@ void target(uint steps,double *seconds,grid_t g,llint sx,llint sy,llint sz,
     minimod_region(g,g.x5,g.x6,g.y3,g.y4,g.z3,g.z4,hx,hy,hz,cx,cy,cz,current,next,vp,auxiliary.data(),eta,true);
     minimod_region(g,0,g.nx,g.y5,g.y6,g.z3,g.z4,hx,hy,hz,cx,cy,cz,current,next,vp,auxiliary.data(),eta,true);
     minimod_region(g,0,g.nx,0,g.ny,g.z5,g.z6,hx,hy,hz,cx,cy,cz,current,next,vp,auxiliary.data(),eta,true);
-    // Retain source[1..steps] schedule; explicit zero extension at source[steps].
+    // Retain the original source[1..steps] injection schedule.
     next[IDX3_grid(sx,sy,sz,g)]+=source[step];
     std::swap(current,next);
 #ifdef DEBUG

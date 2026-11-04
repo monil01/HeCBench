@@ -16,7 +16,6 @@ static void likelihood_phase(float *arrayX,float *arrayY,const float *xj,const f
     int *seed,float *partial_sums,int Nparticles,int countOnes,int IszY,int Nfr,int k,int max_size) {
   int num_blocks=(Nparticles+BLOCK_SIZE-1)/BLOCK_SIZE;
   for (int block_id=0;block_id<num_blocks;++block_id) {
-    float weights_local[BLOCK_SIZE];
     for (int thread_id=0;thread_id<BLOCK_SIZE;++thread_id) {
       int i=block_id*BLOCK_SIZE+thread_id;
       if (i<Nparticles) {
@@ -42,8 +41,20 @@ static void likelihood_phase(float *arrayX,float *arrayY,const float *xj,const f
           likelihoodSum+=((I[ind[i*countOnes+x]]-100)*(I[ind[i*countOnes+x]]-100)-
                          (I[ind[i*countOnes+x]]-228)*(I[ind[i*countOnes+x]]-228))/50.0f;
         likelihood[i]=likelihoodSum/countOnes-SCALE_FACTOR;
-        weights[i]=weights[i]*expf(likelihood[i]);
       }
+    }
+  }
+  // A common exponential scale cancels in normalized probabilities. Complete
+  // likelihoods first, so valid small likelihoods cannot all underflow to zero
+  // (nor can large likelihoods overflow) before the original reduction.
+  float maximum=likelihood[0];
+  for (int i=1;i<Nparticles;++i)
+    if (likelihood[i]>maximum) maximum=likelihood[i];
+  for (int block_id=0;block_id<num_blocks;++block_id) {
+    float weights_local[BLOCK_SIZE];
+    for (int thread_id=0;thread_id<BLOCK_SIZE;++thread_id) {
+      int i=block_id*BLOCK_SIZE+thread_id;
+      if (i<Nparticles) weights[i]=weights[i]*expf(likelihood[i]-maximum);
       weights_local[thread_id]=i<Nparticles?weights[i]:0.f;
     }
     // ALL lanes complete before EACH source reduction barrier.

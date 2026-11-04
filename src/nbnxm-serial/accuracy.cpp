@@ -107,6 +107,16 @@ int main() {
         if (!check(d,shift,2)) return 1;
         ++cases;
     }
+    // Retained dense central LJ cancellation regression, both shift modes.
+    // This previously failed with FP32 intermediates; keep the same input and
+    // unchanged analytic bound instead of substituting Coulomb-only data.
+    for (bool shift : {false,true}) {
+        Data d = fixture();
+        d.sci[0].shift = central_shift;
+        for (int j = 0; j < 4; ++j) d.cj4[0].cj[j] = j;
+        if (!check(d,shift)) return 1;
+        ++cases;
+    }
     // Named two-atom analytical/finite-difference fixture. Type-specific LJ
     // coefficients isolate one selected pair without omitting kernel stages.
     for (int mode = 0; mode < 4; ++mode) {

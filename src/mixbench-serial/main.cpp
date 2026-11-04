@@ -36,7 +36,28 @@ static void benchmark_func(float *cd, int grid_dim, int block_dim, int compute_i
   }
 }
 
-static void mixbenchCPU(long size, int compute_iterations, int repeat) {
+// Finite recurrence for the original all-zero input. Only the first lane
+// of each eight-lane group is written; the other seven inputs stay zero.
+static float expected_active_value(int compute_iterations, int repeat) {
+  float zero = 0.0f;
+  for (int i = 0; i < compute_iterations; ++i)
+    zero = zero * zero + (float)seed;
+  float active = 0.0f;
+  for (int phase = 0; phase < 2; ++phase) {
+    for (int call = 0; call < repeat; ++call) {
+      float evolved = active;
+      for (int i = 0; i < compute_iterations; ++i)
+        evolved = evolved * evolved + (float)seed;
+      float sum = evolved * zero;
+      for (int pair = 1; pair < granularity / 2; ++pair)
+        sum += zero * zero;
+      active = sum;
+    }
+  }
+  return active;
+}
+
+static bool mixbenchCPU(long size, int compute_iterations, int repeat) {
   const char *benchtype = "compute with global memory (block strided)";
   printf("Trade-off type:%s\n", benchtype);
   float *cd = (float*) malloc(size * sizeof(float));
@@ -58,18 +79,21 @@ static void mixbenchCPU(long size, int compute_iterations, int repeat) {
   printf("Total kernel execution time: %f (s)\n", time * 1e-9f);
 
   bool ok = true;
+  const float active_expected = expected_active_value(compute_iterations, repeat);
+  const long active_end = (long)grid_dim * block_dim * granularity * fusion_degree;
   for (int i = 0; i < size; i++) {
-    if (cd[i] != 0.0f) {
-      if (fabsf(cd[i] - 0.050807f) > 1e-6f) {
-        ok = false;
-        printf("Verification failed at index %d: %f\n", i, cd[i]);
-        break;
-      }
+    const bool written = i < active_end && i % (block_dim * granularity) < block_dim;
+    const float expected = written ? active_expected : 0.0f;
+    if (!std::isfinite(cd[i]) || fabsf(cd[i] - expected) > 1e-6f) {
+      ok = false;
+      printf("Verification failed at index %d: %f\n", i, cd[i]);
+      break;
     }
   }
   printf("%s\n", ok ? "PASS" : "FAIL");
 
   free(cd);
+  return ok;
 }
 
 int main(int argc, char* argv[]) {
@@ -82,6 +106,5 @@ int main(int argc, char* argv[]) {
 
   unsigned int datasize = VECTOR_SIZE * sizeof(float);
   printf("Buffer size: %dMB\n", datasize / (1024 * 1024));
-  mixbenchCPU(VECTOR_SIZE, compute_iterations, repeat);
-  return 0;
+  return mixbenchCPU(VECTOR_SIZE, compute_iterations, repeat) ? 0 : 1;
 }

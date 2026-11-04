@@ -3,8 +3,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
+#include <cmath>
 #include "reference.h"
 #include "common.h"
+#include "capture.h"
+#include <climits>
+#include <cerrno>
+#include <cstring>
+#include <new>
+#include <stdexcept>
+
+float* groupnorm_variance = nullptr;
+unsigned long long forward_calls = 0, backward_calls = 0;
 
 // GPU thread block size
 #define TPB 1024
@@ -78,6 +88,7 @@ void groupnorm_forward_kernel(
             float m   = sum  / group_pixels;
             float m2  = sum2 / group_pixels;
             float var = m2 - m * m;                // E[x²] - E[x]²
+            if (groupnorm_variance) groupnorm_variance[block_idx] = var;
             float s   = 1.0f / sqrtf(var + eps);  // rsqrtf equivalent
 
             if (mean != nullptr) mean[block_idx] = m;
@@ -171,6 +182,7 @@ void groupnorm_forward(
     float* out, float* mean, float* rstd,
     int B, int C, int img_size, int n_groups
 ) {
+    ++forward_calls;
     int group_size = C / n_groups;
     int n_blocks = B * n_groups;
     int block_size = max_int(min_int(TPB, img_size * group_size), 32);
@@ -185,6 +197,7 @@ void groupnorm_backward(
     float* dx, float* dweight, float* dbias,
     int B, int C, int img_size, int n_groups
 ) {
+    ++backward_calls;
     int group_size = C / n_groups;
     int n_blocks = B * n_groups;
     int block_size = max_int(min_int(TPB, img_size * group_size), 32 * group_size);
@@ -197,18 +210,35 @@ void groupnorm_backward(
 
 // -----------------------------------------------------------------------------------------------
 
-int main(int argc, char **argv) {
+static int positive(const char* text) {
+    errno = 0;
+    char* end = nullptr;
+    long n = std::strtol(text, &end, 10);
+    if (errno || !*text || *end || n <= 0 || n > INT_MAX)
+        throw std::invalid_argument("arguments must be positive integers <= INT_MAX");
+    return static_cast<int>(n);
+}
+int run_main(int argc, char **argv) {
     if (argc != 7) {
       printf("Usage: %s <batch size> <number of channels> <height> <width> <number of groups> <repeat>\n", argv[0]);
       return 1;
     }
 
-    uint64_t B = atoi(argv[1]);
-    uint64_t C = atoi(argv[2]);
-    uint64_t H = atoi(argv[3]);
-    uint64_t W = atoi(argv[4]);
-    uint64_t n_groups = atoi(argv[5]);
-    int repeat = atoi(argv[6]);
+    uint64_t B = positive(argv[1]);
+    uint64_t C = positive(argv[2]);
+    uint64_t H = positive(argv[3]);
+    uint64_t W = positive(argv[4]);
+    uint64_t n_groups = positive(argv[5]);
+    int repeat = positive(argv[6]);
+    if (C % n_groups || H * W > INT_MAX || C * H * W > INT_MAX ||
+        B * C * H * W > INT_MAX || C / n_groups > INT_MAX / 32)
+        throw std::invalid_argument("invalid groups or source signed-index overflow");
+    const char* capture = std::getenv("GROUPNORM_CAPTURE");
+    float* variance = capture ? new float[B * n_groups] : nullptr;
+    groupnorm_variance = variance;
+    auto save = [&](const char* field, const float* data, size_t count, const char* event) {
+        capture_field(capture, B, C, H, W, n_groups, field, data, count, event);
+    };
 
     uint64_t img_size = H * W;
 
@@ -217,6 +247,11 @@ int main(int argc, char **argv) {
     float *d_weight = make_random_float(C);
     float *d_bias = make_random_float(C);
     float *d_dout = make_random_float(B * C * img_size);
+
+    save("x", d_x, B*C*img_size, "input");
+    save("weight", d_weight, C, "input");
+    save("bias", d_bias, C, "input");
+    save("dout", d_dout, B*C*img_size, "input");
 
     // host results
     float *dx = (float*)calloc(B * C * img_size , sizeof(float));
@@ -264,6 +299,22 @@ int main(int argc, char **argv) {
       validate_result(d_dx, dx, "dx", B * C * img_size, 1.0f);
       printf("\n─────────────────────────────────────────────────────\n");
 
+
+      save("out", d_out, B*C*img_size, "initial");
+      save("mean", d_mean, B*n_groups, "initial");
+      save("rstd", d_rstd, B*n_groups, "initial");
+      if (variance) save("variance", variance, B*n_groups, "initial");
+      save("dx", d_dx, B*C*img_size, "initial");
+      save("initial_dweight", d_dweight, C, "initial");
+      save("initial_dbias", d_dbias, C, "initial");
+
+      save("out", out, B*C*img_size, "source_initial");
+      save("mean", mean, B*n_groups, "source_initial");
+      save("rstd", rstd, B*n_groups, "source_initial");
+      save("dx", dx, B*C*img_size, "source_initial");
+      save("initial_dweight", dweight, C, "source_initial");
+      save("initial_dbias", dbias, C, "source_initial");
+
       printf("Forward pass benchmarks\n");
       float elapsed_time = benchmark_kernel(repeat, groupnorm_forward,
                                             d_x, d_weight, d_bias, d_out, d_mean, d_rstd,
@@ -275,6 +326,16 @@ int main(int argc, char **argv) {
                                       d_dout, d_x, d_mean, d_rstd, d_weight, d_dx, d_dweight, d_dbias,
                                       B, C, img_size, n_groups);
       printf("time %.4f us\n", elapsed_time);
+
+      save("out", d_out, B*C*img_size, "final");
+      save("mean", d_mean, B*n_groups, "final");
+      save("rstd", d_rstd, B*n_groups, "final");
+      if (variance) save("variance", variance, B*n_groups, "final");
+      save("dx", d_dx, B*C*img_size, "final");
+      save("final_dweight", d_dweight, C, "final");
+      save("final_dbias", d_dbias, C, "final");
+
+      printf("actual forward calls %llu backward calls %llu\n", forward_calls, backward_calls);
     }
 
     free(d_x);
@@ -288,5 +349,11 @@ int main(int argc, char **argv) {
     free(d_mean);
     free(d_rstd);
 
+    free(dx); free(dweight); free(dbias); free(out); free(mean); free(rstd);
+    delete[] variance; groupnorm_variance = nullptr;
     return 0;
+}
+int main(int argc, char** argv) {
+    try { return run_main(argc, argv); }
+    catch (const std::exception& e) { std::fprintf(stderr, "ERROR: %s\n", e.what()); return 2; }
 }

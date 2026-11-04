@@ -31,16 +31,18 @@ static uint8_t fp8_e4m3(float value) {
   if (a == 0.0f) return negative ? 0x80 : 0;
   const float max_finite = 448.0f;
   if (a >= max_finite) return static_cast<uint8_t>((negative ? 0x80 : 0) | 0x7e);
+  if (a < std::ldexp(1.0f, -6)) {
+    // Subnormal rounding can carry into encoding8, the first normal value.
+    // Handle this before normal scaling, which underflows for tiny inputs.
+    int code = static_cast<int>(std::lrint(std::ldexp(a, 9)));
+    return static_cast<uint8_t>((negative ? 0x80 : 0) | code);
+  }
   int exponent;
   std::frexp(a, &exponent);
   int e = exponent - 1 + 7;
   float unit = std::ldexp(1.0f, (e - 7) - 3);
   int mantissa = static_cast<int>(std::lrint(a / unit)) - (1 << 3);
   if (mantissa >= 8) { mantissa = 0; ++e; }
-  if (e <= 0) {
-    mantissa = static_cast<int>(std::lrint(a / std::ldexp(1.0f, -9)));
-    e = 0;
-  }
   if (mantissa > 7) mantissa = 7;
   if (mantissa < 0) mantissa = 0;
   return static_cast<uint8_t>((negative ? 0x80 : 0) | ((e & 0xf) << 3) | mantissa);

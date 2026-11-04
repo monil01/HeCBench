@@ -10,14 +10,15 @@
 namespace {
 
 struct Half {
-  float value;
+  _Float16 value;
 
   Half() : value(0.0f) {}
-  Half(float v) : value(v) {}
-  Half(double v) : value(static_cast<float>(v)) {}
+  Half(float v) : value(static_cast<_Float16>(v)) {}
+  Half(double v) : value(static_cast<_Float16>(v)) {}
 
   operator float() const { return value; }
 };
+static_assert(sizeof(Half) == 2, "original binary16 matrix storage");
 
 Half operator+(Half lhs, Half rhs) {
   return Half(static_cast<float>(lhs) + static_cast<float>(rhs));
@@ -37,14 +38,17 @@ void gemmBatched_ref(int batchCount,
   for (int p = 0; p < batchCount; ++p) {
     for (int m = 0; m < M; ++m) {
       for (int n = 0; n < N; ++n) {
-        T c_mnp = T(0.0);
+        // Default cuBLAS math permits intermediates at least as precise as
+        // the operands. The serial half path uses FP32 contraction, half I/O.
+        using Accum = std::conditional_t<std::is_same_v<T, Half>, float, T>;
+        Accum c_mnp = Accum(0.0);
         for (int k = 0; k < K; ++k) {
           c_mnp = c_mnp +
-                  A[p * M_upper * K_upper + m + k * lda] *
-                      B[p * K_upper * N_upper + k + n * ldb];
+                  Accum(A[p * M_upper * K_upper + m + k * lda]) *
+                      Accum(B[p * K_upper * N_upper + k + n * ldb]);
         }
         const int idx = p * M_upper * N_upper + m + n * ldc;
-        C[idx] = alpha * c_mnp + beta * C[idx];
+        C[idx] = T(Accum(alpha) * c_mnp + Accum(beta) * Accum(C[idx]));
       }
     }
   }

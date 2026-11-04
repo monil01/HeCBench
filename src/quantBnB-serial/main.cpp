@@ -1,110 +1,55 @@
+#include "quant.h"
 #include <chrono>
 #include <cmath>
-#include <cstdint>
+#include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <random>
-
-#include "code.h"
-
-template <int STOCHASTIC>
-static uint8_t dQuantize(float* smem_code, float random_value, float x) {
-  int pivot = 127;
-  int upper_pivot = 255;
-  int lower_pivot = 0;
-  float lower = -1.0f;
-  float upper = 1.0f;
-  float val = smem_code[pivot];
-
-  for (int i = 64; i > 0; i >>= 1) {
-    if (x > val) {
-      lower_pivot = pivot;
-      lower = val;
-      pivot += i;
-    } else {
-      upper_pivot = pivot;
-      upper = val;
-      pivot -= i;
-    }
-    val = smem_code[pivot];
-  }
-
-  if (upper_pivot == 255) {
-    upper = smem_code[upper_pivot];
-  }
-  if (lower_pivot == 0) {
-    lower = smem_code[lower_pivot];
-  }
-
-  if (!STOCHASTIC) {
-    if (x > val) {
-      const float midpoint = (upper + val) * 0.5f;
-      return x > midpoint ? static_cast<uint8_t>(upper_pivot) : static_cast<uint8_t>(pivot);
-    }
-    const float midpoint = (lower + val) * 0.5f;
-    return x < midpoint ? static_cast<uint8_t>(lower_pivot) : static_cast<uint8_t>(pivot);
-  }
-
-  if (x > val) {
-    const float dist_to_upper = std::fabs(upper - x);
-    const float dist_full = upper - val;
-    return random_value >= dist_to_upper / dist_full
-               ? static_cast<uint8_t>(upper_pivot)
-               : static_cast<uint8_t>(pivot);
-  }
-
-  const float dist_to_lower = std::fabs(lower - x);
-  const float dist_full = val - lower;
-  return random_value >= dist_to_lower / dist_full
-             ? static_cast<uint8_t>(lower_pivot)
-             : static_cast<uint8_t>(pivot);
+#include <limits>
+#include <stdexcept>
+#include <vector>
+static bool positive(const char *s,uint64_t max,uint64_t *value) {
+  if(!*s || *s=='-')return false;
+  errno=0;char *end=nullptr;unsigned long long x=std::strtoull(s,&end,10);
+  if(errno || end==s || *end || !x || x>max)return false;
+  *value=x;return true;
 }
-
-int main(int argc, char* argv[]) {
-  if (argc != 3) {
-    std::printf("Usage: %s <number of elements> <repeat>\n", argv[0]);
-    return 1;
+static bool arguments(int argc,char **argv,size_t *n,int *repeat) {
+  uint64_t count,reps;
+  uint64_t maximum=(uint64_t)INT_MAX*256;
+  if(maximum>SIZE_MAX/sizeof(float))maximum=SIZE_MAX/sizeof(float);
+  if(argc!=3 || !positive(argv[1],maximum,&count) || !positive(argv[2],INT_MAX,&reps))return false;
+  *n=(size_t)count;*repeat=(int)reps;return true;
+}
+int main(int argc,char **argv) {
+  size_t n;int repeat;
+  if(!arguments(argc,argv,&n,&repeat)){
+    std::fprintf(stderr,"Usage: %s <number of elements> <repeat> (positive source-safe integers)\n",argv[0]);return 1;
   }
-
-  const size_t n = static_cast<size_t>(std::atol(argv[1]));
-  const int repeat = std::atoi(argv[2]);
-  const size_t a_size = n * sizeof(float);
-  const size_t out_size = n * sizeof(uint8_t);
-
-  float* a = static_cast<float*>(std::malloc(a_size));
-  uint8_t* out = static_cast<uint8_t*>(std::malloc(out_size));
-  uint8_t* ref = static_cast<uint8_t*>(std::malloc(out_size));
-  if (!a || !out || !ref) {
-    std::fprintf(stderr, "Allocation failed\n");
-    return 1;
-  }
-
-  std::mt19937 gen{19937};
-  std::normal_distribution<float> dist{0.0f, 1.0f};
-  for (size_t i = 0; i < n; i++) {
-    a[i] = dist(gen);
-    ref[i] = dQuantize<0>(code, 0.0f, a[i]);
-  }
-
-  const int block_size = 256;
-  auto start = std::chrono::steady_clock::now();
-  for (int r = 0; r < repeat; r++) {
-    for (size_t i = 0; i < n; i++) {
-      out[i] = dQuantize<0>(code, 0.0f, a[i]);
-    }
-  }
-  auto end = std::chrono::steady_clock::now();
-  const auto time =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-
-  std::printf("Average execution time of kQuantize kernel with block size %d: %f (us)\n",
-              block_size, (time * 1e-3f) / repeat);
-  std::printf("%s\n", std::memcmp(out, ref, out_size) ? "FAIL" : "PASS");
-
-  const int status = std::memcmp(out, ref, out_size) ? 2 : 0;
-  std::free(a);
-  std::free(out);
-  std::free(ref);
-  return status;
+  try {
+    std::vector<float> A(n);
+    std::vector<uint8_t> out(n),ref(n);
+    float *code=default_code();
+    // Exact source order: draw A[i], then CPU ref[i], before the next draw.
+    initialize(n,A.data(),ref.data(),code);
+    const int block_size=256;
+    auto start=std::chrono::steady_clock::now();
+    for(int i=0;i<repeat;++i)quantize_kernel(n,A.data(),out.data(),code);
+    auto end=std::chrono::steady_clock::now();
+    auto time=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+    std::printf("Average execution time of kQuantize kernel with block size %d: %f (us)\n",block_size,(time*1e-3f)/repeat);
+    bool exact=std::memcmp(out.data(),ref.data(),n)==0;
+    std::printf("%s\n",exact?"PASS":"FAIL");
+    size_t errors=0,nonfinite=0;
+    for(size_t i=0;i<n;++i){if(out[i]!=ref[i])++errors;if(!std::isfinite(A[i]))++nonfinite;}
+    std::printf("n=%zu physical_calls=%llu expected=%d source_errors=%zu input_nonfinite=%zu\n",n,(unsigned long long)physical_calls(),repeat,errors,nonfinite);
+    if(!exact || physical_calls()!=(uint64_t)repeat || nonfinite)return 2;
+    const char *capture=std::getenv("QUANT_CAPTURE"),*label=std::getenv("QUANT_LABEL");if(!label)label="native";
+    record_field(capture,label,"A",A.data(),n*sizeof(float));
+    record_field(capture,label,"out",out.data(),n);
+    record_field(capture,label,"ref",ref.data(),n);
+    record_field(capture,label,"code",code,256*sizeof(float));
+    return 0;
+  }catch(const std::exception &e){std::fprintf(stderr,"FAIL: %s\n",e.what());return 2;}
 }

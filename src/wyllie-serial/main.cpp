@@ -5,6 +5,7 @@
 
 #define NIL -1
 #define MASK 0xFFFFFFFF
+static_assert(sizeof(long)==8 && (-1L>>32)==-1L,"LP64 signed packed nodes");
 
 static void ordered_list(std::vector<int>& next) {
   int i;
@@ -94,7 +95,9 @@ int main(int argc, char* argv[]) {
   }
 
   for (int i = 0; i < elems; i++) {
-    list[i] = ((long)next[i] << 32) | rank[i];
+    // Primary packs successor into the high32 bits; NIL=-1 has rank0.
+    // Multiplication is representable for every int successor, including NIL.
+    list[i] = static_cast<long>(next[i])*4294967296L + rank[i];
   }
 
   double time = 0.0;

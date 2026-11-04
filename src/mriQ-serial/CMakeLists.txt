@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.10)
+project(mriQ_serial LANGUAGES C CXX)
+add_executable(main main.cpp file.cc)
+target_compile_features(main PRIVATE cxx_std_17)
+target_compile_options(main PRIVATE -Wall -ffast-math -fno-tree-vectorize -fno-tree-slp-vectorize)

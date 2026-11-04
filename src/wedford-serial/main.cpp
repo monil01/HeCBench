@@ -3,24 +3,34 @@
 #include <cstdio>
 #include <cstdlib>
 
+static void compensated_add(float value, float &sum, float &correction)
+{
+  float adjusted = value - correction;
+  float updated = sum + adjusted;
+  correction = (updated - sum) - adjusted;
+  sum = updated;
+}
+
 static void welford_serial(const float *input, float *out_mean, float *out_var,
                            int bs, int fs, int ss)
 {
   for (int fid = 0; fid < fs; fid++) {
     float mean = 0.0f;
     float m2 = 0.0f;
-    int count = 0;
+    float mean_correction = 0.0f;
+    float m2_correction = 0.0f;
+    size_t count = 0;
     for (int bid = 0; bid < bs; bid++) {
       for (int s = 0; s < ss; s++) {
         float x = input[(size_t)bid * ss * fs + (size_t)fid * ss + s];
         count++;
         float d = x - mean;
-        mean += d / count;
-        m2 += d * (x - mean);
+        compensated_add(d / static_cast<float>(count), mean, mean_correction);
+        compensated_add(d * (x - mean), m2, m2_correction);
       }
     }
     out_mean[fid] = mean;
-    out_var[fid] = m2 / count;
+    out_var[fid] = m2 / static_cast<float>(count);
   }
 }
 
@@ -29,18 +39,25 @@ static void welford_reference(const float *input, float *out_mean, float *out_va
 {
   for (int fid = 0; fid < fs; fid++) {
     float sum = 0.0f;
-    float sum2 = 0.0f;
+    float sum_correction = 0.0f;
     for (int bid = 0; bid < bs; bid++) {
       for (int s = 0; s < ss; s++) {
         float x = input[(size_t)bid * ss * fs + (size_t)fid * ss + s];
-        sum += x;
-        sum2 += x * x;
+        compensated_add(x, sum, sum_correction);
       }
     }
-    float n = (float)(bs * ss);
+    float n = static_cast<float>((size_t)bs * ss);
     float mean = sum / n;
+    float m2 = 0.0f;
+    float m2_correction = 0.0f;
+    for (int bid = 0; bid < bs; bid++) {
+      for (int s = 0; s < ss; s++) {
+        float delta = input[(size_t)bid * ss * fs + (size_t)fid * ss + s] - mean;
+        compensated_add(delta * delta, m2, m2_correction);
+      }
+    }
     out_mean[fid] = mean;
-    out_var[fid] = sum2 / n - mean * mean;
+    out_var[fid] = m2 / n;
   }
 }
 

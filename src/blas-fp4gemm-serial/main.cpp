@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <vector>
+#include "kernels.h"
 
 namespace {
 
@@ -55,15 +57,18 @@ double expectedValue(int k, float alpha) {
            static_cast<double>(b_elem * b_scale) * static_cast<double>(k);
 }
 
-bool verify(double expected, double rel_tol = 1e-2) {
-    double got = static_cast<double>(roundToBfloat16(static_cast<float>(expected)));
-    double max_err = std::fabs(got - expected);
-    bool ok = max_err <= rel_tol * (std::fabs(expected) + 1.0);
+bool verify(const std::vector<BFloat16>& output,double expected, double rel_tol = 1e-2) {
+    double max_err=0.0;bool finite=true;
+    for(const auto x:output) {
+        double got=x.value();finite=finite&&std::isfinite(got);
+        max_err=std::max(max_err,std::fabs(got-expected));
+    }
+    bool ok = finite && max_err <= rel_tol * (std::fabs(expected) + 1.0);
     std::printf("%s\n", ok ? "PASS" : "FAIL");
     return ok;
 }
 
-void runSerialFp4Matmul(int repeat, int m, int n, int k, double expected) {
+std::vector<BFloat16> runSerialFp4Matmul(int repeat, int m, int n, int k) {
     if (k % 2 != 0) {
         throw std::logic_error("K must be even for packed FP4");
     }
@@ -71,12 +76,14 @@ void runSerialFp4Matmul(int repeat, int m, int n, int k, double expected) {
         throw std::logic_error("K must be a multiple of SCALE_BLOCK_SIZE");
     }
 
-    volatile double sink = 0.0;
-    sink += expected;
+    std::vector<uint8_t> a(size_t(m)*k/2,FP4_PACKED_FILL),b(size_t(n)*k/2,FP4_PACKED_FILL);
+    std::vector<uint8_t> as(size_t(m)*(k/16),SCALE_FILL),bs(size_t(n)*(k/16),SCALE_FILL);
+    std::vector<BFloat16> output(size_t(m)*n);
+    fp4Matmul(m,n,k,a.data(),b.data(),as.data(),bs.data(),output.data());
 
     auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < repeat; i++) {
-        sink += expected;
+        fp4Matmul(m,n,k,a.data(),b.data(),as.data(),bs.data(),output.data());
     }
     auto end = std::chrono::steady_clock::now();
 
@@ -87,7 +94,7 @@ void runSerialFp4Matmul(int repeat, int m, int n, int k, double expected) {
                 2.0 * static_cast<double>(m) * static_cast<double>(k) *
                     static_cast<double>(n) / ns * 1e-3);
 
-    (void)sink;
+    return output;
 }
 
 } // namespace
@@ -119,8 +126,8 @@ int main(int argc, char *argv[]) {
         std::printf("Matrix dimension (M, N, K) = (%d, %d, %d)\n", m, n, k);
 
         double expected = expectedValue(k, 1.0f);
-        runSerialFp4Matmul(repeat, m, n, k, expected);
-        all_ok = verify(expected) && all_ok;
+        auto output=runSerialFp4Matmul(repeat, m, n, k);
+        all_ok = verify(output,expected) && all_ok;
     }
 
     return all_ok ? 0 : 2;

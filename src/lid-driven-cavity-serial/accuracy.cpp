@@ -318,9 +318,9 @@ static void check_output()
   for(int row=0;row<NUM;++row) for(int col=0;col<NUM;++col) {
     double x,y,uv,vv;
     require(fscanf(file,"%lf%lf%lf%lf",&x,&y,&uv,&vv)==4,"entire output shape");
-    // Preserve source output's NUM stride, NOT the padded physical-field stride.
-    Real ue=(reference.U[col*NUM+row]+(col?reference.U[(col-1)*NUM+row]:0))/2.;
-    Real ve=(reference.V[col*NUM+row]+(row?reference.V[col*NUM+row-1]:0))/2.;
+    // Read the staggered faces bounding the labeled cell center.
+    Real ue=(reference.U[xy(col,row+1)]+reference.U[xy(col+1,row+1)])/2.;
+    Real ve=(reference.V[xy(col+1,row)]+reference.V[xy(col+1,row+1)])/2.;
     char rendered[128]; double rounded_x,rounded_y,rounded_u,rounded_v;
     snprintf(rendered,sizeof rendered,"%f %f %f %f",(col+.5)*dx,(row+.5)*dy,ue,ve);
     require(sscanf(rendered,"%lf%lf%lf%lf",&rounded_x,&rounded_y,&rounded_u,&rounded_v)==4,"oracle output formatting");

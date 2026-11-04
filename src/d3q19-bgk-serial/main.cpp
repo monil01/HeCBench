@@ -57,6 +57,16 @@ struct State {
                 velocity[2*cells+i]*velocity[2*cells+i];
     return result * .5;
   }
+
+  // Validation only: inspect final numerical outputs without changing them.
+  bool finite_outputs() const {
+    bool finite = true;
+    for (double value : f0) finite = std::isfinite(value) && finite;
+    for (double value : f1) finite = std::isfinite(value) && finite;
+    for (double value : rho) finite = std::isfinite(value) && finite;
+    for (float value : velocity) finite = std::isfinite(value) && finite;
+    return std::isfinite(energy()) && finite;
+  }
 };
 
 static double relaxation(int n) { return 1. / (3. * (.02 * (n-2.) / 100.) + .5); }
@@ -97,6 +107,11 @@ static double run_benchmark(State& state, bool& valid)
   }
   const auto end = std::chrono::steady_clock::now();
   const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+  // Keep validation outside the timed region and preserve every physical step.
+  if (!state.finite_outputs()) {
+    std::printf("Validation: FAILED (nonfinite final state or energy)\n");
+    valid = false;
+  }
   return (double(state.flags.size()) * measured / (ns*1.e-9f)) / 1.e6;
 }
 

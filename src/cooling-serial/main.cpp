@@ -162,7 +162,7 @@ int main(int argc, char* argv[])
 
   bool error = false;
   for (int i = 0; i < num; i++) {
-    if (fabs(d_r[i] - h_r[i]) > 1e-3) {
+    if (!isfinite(d_r[i]) || !isfinite(h_r[i]) || fabs(d_r[i] - h_r[i]) > 1e-3) {
       error = true;
       break;
     }
@@ -172,5 +172,5 @@ int main(int argc, char* argv[])
   free(T);
   free(h_r);
   free(d_r);
-  return 0;
+  return error ? EXIT_FAILURE : EXIT_SUCCESS;
 }

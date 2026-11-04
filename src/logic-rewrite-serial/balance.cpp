@@ -931,7 +931,7 @@ std::tuple<int *, int *, int *, int *, int>
     int globalListLen = nPOs > 131072 ? nPOs : 131072; 
     int globalListLen2 = globalListLen;                
 
-    hostAlloc(&vNodes, nObjs * sizeof(int));
+    hostAlloc(&vNodes, (size_t)(nObjs > nPOs ? nObjs : nPOs) * sizeof(int));
     hostAlloc(&vNodes2, globalListLen2 * sizeof(int));
     hostAlloc(&vNodesFilter, globalListLen2 * sizeof(int));
     hostAlloc(&vCoverWiseLens, globalListLen * sizeof(int));

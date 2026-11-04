@@ -16,8 +16,10 @@ cover every step; initialization, checksum and I/O are outside them.
 
 Original source defect: the injection loop reads source[1] through source[steps]
 although only source[0..steps-1] exists. This port retains the skipped source[0]
-and every defined injection, but explicitly appends a zero at source[steps].
-No numerical equivalence is asserted for that original undefined final read.
+and every defined injection, and generates source[steps] using the same analytic
+Gaussian waveform at t=dt*steps. This repairs the undefined final read without
+shifting the injection schedule. No equivalence is asserted to its original
+undefined value or the earlier serial zero extension.
 Unused halo/padding values are zero initialized. Source profile offsets,
 extra x-padding, z-alignment, lead padding and checksum bounds are retained.
 

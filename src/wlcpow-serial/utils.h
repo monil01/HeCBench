@@ -1,3 +1,9 @@
+#pragma once
+// Modified: defined uint32 bit semantics and ordinary TEA round API; source GPLv3 LICENSE.
+#include <cstdint>
+#include <cstring>
+#include <cmath>
+#include <stdexcept>
 typedef float r32;
 typedef double r64;
 typedef int i32;
@@ -43,25 +49,21 @@ inline float bound( float x, float lower, float upper )
   return fmaxf( lower, fminf( x, upper ) );
 }
 
-template<int N> inline
-void __TEA_core( uint &v0, uint &v1, uint sum = 0 )
-{
-  sum += _TEA_DT;
-  v0 += ( ( v1 << 4 ) + _TEA_K0 ) ^ ( v1 + sum ) ^ ( ( v1 >> 5 ) + _TEA_K1 );
-  v1 += ( ( v0 << 4 ) + _TEA_K2 ) ^ ( v0 + sum ) ^ ( ( v0 >> 5 ) + _TEA_K3 );
-  __TEA_core < N - 1 > ( v0, v1, sum );
+inline int wlcpow_signed_word(uint32_t bits){int value;std::memcpy(&value,&bits,4);return value;}
+inline int wlcpow_velocity_key(float value){int bits;std::memcpy(&bits,&value,4);return bits;}
+inline void tea_core(int rounds,uint32_t &v0,uint32_t &v1,uint32_t sum=0){
+  if(rounds<0)throw std::invalid_argument("Negative TEA rounds");
+  for(int round=0;round<rounds;++round){
+    sum += _TEA_DT;
+    v0 += ((v1<<4)+_TEA_K0)^(v1+sum)^((v1>>5)+_TEA_K1);
+    v1 += ((v0<<4)+_TEA_K2)^(v0+sum)^((v0>>5)+_TEA_K3);
+  }
 }
-
-template<> inline
-void __TEA_core<0>( uint &v0, uint &v1, uint sum ) {}
-
-template<int N> inline
-float gaussian_TEA_fast( bool pred, int u, int v )
-{
-  uint v0 =  pred ? u : v;
-  uint v1 = !pred ? u : v;
-  __TEA_core<N>( v0, v1 );
-  float f = sinf(M_PI * int( v0 ) * float(_2_TO_MINUS_31) );
-  float r = sqrtf( -2.0f * float(_LN_2) * log2f( v1 * float(_2_TO_MINUS_32) ) );
-  return bound( r * f, -4.0f, 4.0f );
+inline float gaussian_TEA_fast(int rounds,bool pred,int u,int v){
+  uint32_t v0=pred?u:v,v1=!pred?u:v;tea_core(rounds,v0,v1);
+  float f=sinf(M_PI*wlcpow_signed_word(v0)*float(_2_TO_MINUS_31));
+  float r=sqrtf(-2.0f*float(_LN_2)*log2f(v1*float(_2_TO_MINUS_32)));
+  return bound(r*f,-4.0f,4.0f);
 }
+static_assert(sizeof(r32)==4&&sizeof(r64)==8&&sizeof(i32)==4&&sizeof(uint32_t)==4,"Original32/64bit WLCPOW precision required");
+static_assert(sizeof(float4)==16&&sizeof(float3)==16&&sizeof(int2)==8,"Original aligned source layout required");

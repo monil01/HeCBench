@@ -73,12 +73,16 @@ static void run_case(int w,int h,std::vector<Pixel> image,Mode mode,int count,
       int end=0;
       for(int c=1;c<cw;++c) if(expected[(size_t)(h-1)*cw+c]<expected[(size_t)(h-1)*cw+end]) end=c;
       path[h-1]=end;
-      // Source traceback uses previous-row values WITHOUT edge costs.
-      // Stable ordering is center, left, right (strict comparisons).
+      // Independent graph distances plus destination edge weights determine
+      // the optimal predecessor; stable order is center, left, right.
       for(int r=h-2;r>=0;--r) {
         int center=path[r+1], best=center;
+        Cost edge=costs[(size_t)(r+1)*cw+center];
+        auto score=[&](int candidate) {
+          return expected[(size_t)r*cw+candidate]+(candidate<center?edge.left:candidate==center?edge.up:edge.right);
+        };
         for(int candidate : {center-1,center+1})
-          if(candidate>=0 && candidate<cw && expected[(size_t)r*cw+candidate]<expected[(size_t)r*cw+best]) best=candidate;
+          if(candidate>=0 && candidate<cw && score(candidate)<score(best)) best=candidate;
         path[r]=best;
       }
       a.find_seam();

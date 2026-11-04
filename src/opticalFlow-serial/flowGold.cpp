@@ -3,24 +3,22 @@
 #include "common.h"
 #include "flowGold.h"
 
+// Mirror each bilinear corner before lookup, including negative fractions.
+static inline int GoldMirrorIndex(int i, int size) {
+  int r = ((i % (2 * size)) + 2 * size) % (2 * size);
+  return r < size ? r : 2 * size - 1 - r;
+}
+
 inline float Tex2D(const float *t, int w, int h, int s, float x, float y) {
-  float intPartX, intPartY;
-  float dx = fabsf(modff(x, &intPartX));
-  float dy = fabsf(modff(y, &intPartY));
-
-  int ix0 = (int)intPartX;
-  int iy0 = (int)intPartY;
-
-  if (ix0 < 0) ix0 = abs(ix0 + 1);
-  if (iy0 < 0) iy0 = abs(iy0 + 1);
-  if (ix0 >= w) ix0 = w * 2 - ix0 - 1;
-  if (iy0 >= h) iy0 = h * 2 - iy0 - 1;
-
-  int ix1 = ix0 + 1;
-  int iy1 = iy0 + 1;
-
-  if (ix1 >= w) ix1 = w * 2 - ix1 - 1;
-  if (iy1 >= h) iy1 = h * 2 - iy1 - 1;
+  float intPartX = floorf(x), intPartY = floorf(y);
+  float dx = x - intPartX;
+  float dy = y - intPartY;
+  int rawX = (int)intPartX;
+  int rawY = (int)intPartY;
+  int ix0 = GoldMirrorIndex(rawX, w);
+  int iy0 = GoldMirrorIndex(rawY, h);
+  int ix1 = GoldMirrorIndex(rawX + 1, w);
+  int iy1 = GoldMirrorIndex(rawY + 1, h);
 
   float res = t[ix0 + iy0 * s] * (1.0f - dx) * (1.0f - dy);
   res += t[ix1 + iy0 * s] * dx * (1.0f - dy);
@@ -43,13 +41,24 @@ static void Downscale(const float *src, int width, int height, int stride,
                       int newWidth, int newHeight, int newStride, float *out) {
   for (int i = 0; i < newHeight; ++i) {
     for (int j = 0; j < newWidth; ++j) {
-      const int srcX = j * 2;
-      const int srcY = i * 2;
+      // Use the same normalized pixel-center geometry as the source kernels.
+      float dx = 1.0f / (float)newWidth;
+      float dy = 1.0f / (float)newHeight;
+      float x = ((float)j + 0.5f) * dx;
+      float y = ((float)i + 0.5f) * dy;
       float sum;
-      sum = Tex2Di(src, width, height, stride, srcX + 0, srcY + 0);
-      sum += Tex2Di(src, width, height, stride, srcX + 0, srcY + 1);
-      sum += Tex2Di(src, width, height, stride, srcX + 1, srcY + 0);
-      sum += Tex2Di(src, width, height, stride, srcX + 1, srcY + 1);
+      sum = Tex2D(src, width, height, stride,
+                   (x - dx * 0.25f) * (float)width - 0.5f,
+                   y * (float)height - 0.5f);
+      sum += Tex2D(src, width, height, stride,
+                    (x + dx * 0.25f) * (float)width - 0.5f,
+                    y * (float)height - 0.5f);
+      sum += Tex2D(src, width, height, stride,
+                    x * (float)width - 0.5f,
+                    (y - dy * 0.25f) * (float)height - 0.5f);
+      sum += Tex2D(src, width, height, stride,
+                    x * (float)width - 0.5f,
+                    (y + dy * 0.25f) * (float)height - 0.5f);
       sum *= 0.25f;
       out[j + i * newStride] = sum;
     }
@@ -61,8 +70,8 @@ static void Upscale(const float *src, int width, int height, int stride,
                     float *out) {
   for (int i = 0; i < newHeight; ++i) {
     for (int j = 0; j < newWidth; ++j) {
-      float x = ((float)j - 0.5f) * 0.5f;
-      float y = ((float)i - 0.5f) * 0.5f;
+      float x = (((float)j + 0.5f) / (float)newWidth) * (float)width - 0.5f;
+      float y = (((float)i + 0.5f) / (float)newHeight) * (float)height - 0.5f;
       out[j + i * newStride] = Tex2D(src, width, height, stride, x, y) * scale;
     }
   }
@@ -184,8 +193,8 @@ void ComputeFlowGold(const float *I0, const float *I1, int width, int height,
   float *Ix = new float[pixelCountAligned];
   float *Iy = new float[pixelCountAligned];
   float *Iz = new float[pixelCountAligned];
-  float *nu = new float[pixelCountAligned];
-  float *nv = new float[pixelCountAligned];
+  float *nu = new float[pixelCountAligned]();
+  float *nv = new float[pixelCountAligned]();
 
   int currentLevel = nLevels - 1;
   pI0[currentLevel] = I0;

@@ -17,3 +17,8 @@ cluster-quality thresholds, not per-coordinate accuracy bounds. Production
 remains FP32; ideal full-double trajectories/GPU execution are not claimed.
 The native full run additionally checks all final variant coordinates exactly
 and finite, outside timing. Malformed/missing/nonfinite CSV data rejects safely.
+
+The owned `data/data.csv` and `data/centroids.csv` are exact members of the
+original DVC `dataset.tar.gz` object, MD5 `e276394d661867f0445b3a9ff72ee5a2`.
+`make run` and `make check` use these authenticated copies. The unrelated
+historical CSV under the CUDA directory is preserved and is not used here.

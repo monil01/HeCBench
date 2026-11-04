@@ -79,12 +79,12 @@ int main() {
   fclose(invalid);
   FILE *f=tmpfile(); oracleRequire(f!=nullptr,"tmpfile");
   oracleRequire(nw_trace(f,bad.data(),ref.data(),1,10)==1,"trace dimension guard");
-  // A valid diagonal-only fixture gives literal source score sequence n-1..0.
+  // A valid diagonal-only fixture includes the final n,n score through origin.
   std::vector<int> equal(17*17),sub(equal.size(),4);
   for(int i=0;i<17;++i) for(int j=0;j<17;++j) equal[i*17+j]=4*std::min(i,j)-10*std::abs(i-j);
   oracleRequire(nw_trace(f,equal.data(),sub.data(),17,10)==0,"known diagonal source trace");
   rewind(f); char header[64]; oracleRequire(fgets(header,sizeof(header),f)!=nullptr,"trace header");
-  for(int k=15;k>=0;--k) { int value; oracleRequire(fscanf(f,"%d",&value)==1 && value==4*k,"literal source trace sequence"); }
+  for(int k=16;k>=0;--k) { int value; oracleRequire(fscanf(f,"%d",&value)==1 && value==4*k,"complete optimal trace sequence"); }
   fclose(f);
   printf("Independent/source accuracy PASS phase_arrays=%llu point_checks=%llu RNG_draws=32768 exhaustive_binary_pairs=961\n",phaseArrays,pointChecks);
 }

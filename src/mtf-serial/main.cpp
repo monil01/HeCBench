@@ -15,7 +15,9 @@ std::vector<char> mtf(const std::vector<char> &word) {
     auto w = d_word[counter];
     auto iter = std::find(d_list.begin(), d_list.end(), d_word[counter]);
     if (d_list[0] != w) {
-      std::copy(d_list.begin(), iter, list.begin() + 1);
+      // An absent symbol needs one slot: drop the last fixed-capacity entry.
+      const auto shift_end = iter == d_list.end() ? d_list.end() - 1 : iter;
+      std::copy(d_list.begin(), shift_end, list.begin() + 1);
       list[0] = w;
     }
   }

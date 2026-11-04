@@ -165,7 +165,15 @@ void GSimulation::Start() {
         p[i] = pi;
       }
       // Third kernel accumulates the energy of this Nbody system
-      for (int i = 1; i < n; i++) e[0] += e[i];
+      RealType energy_sum = 0.f;
+      RealType energy_correction = 0.f;
+      for (int i = 0; i < n; i++) {
+        RealType adjusted = e[i] - energy_correction;
+        RealType next_sum = energy_sum + adjusted;
+        energy_correction = (next_sum - energy_sum) - adjusted;
+        energy_sum = next_sum;
+      }
+      e[0] = energy_sum;
 
       double elapsed_seconds = ts0.Elapsed();
 

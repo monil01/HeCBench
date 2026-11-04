@@ -25,7 +25,7 @@ all: $(program)
 $(program): $(obj)
 	$(CXX) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp Makefile
+%.o: %.cpp kernels.h Makefile
 	$(CXX) $(CFLAGS) -c $< -o $@
 
 clean:

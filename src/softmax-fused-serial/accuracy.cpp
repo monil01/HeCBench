@@ -106,7 +106,8 @@ static bool rng_order() {
     }
     for (size_t i=0; i<r; ++i) outliers[i]=std::rand()%s.key;
     for (int k=0; k<s.query; ++k) for (int j=0; j<s.batches*s.heads; ++j) {
-      const size_t i=size_t(j)*s.key+outliers[size_t(j)*s.query+k];
+      const size_t row=size_t(j)*s.query+k;
+      const size_t i=row*s.key+outliers[row];
       values[i]=math_encode(float(math_decode(values[i],dtype))*20.f,dtype);
     }
     if (got.mask!=masks || got.input!=values || after!=std::rand()) ok=false;
@@ -165,7 +166,7 @@ int main() {
   std::vector<uint16_t> expected{encode(0.f,Half)}, bad{encode(2.f,Half)};
   ok=!native_check(bad,expected,Half) && ok;
   bad[0]=encode(NAN,Half);
-  ok=native_check(bad,expected,Half) && ok; // source NaN blind spot documented
+  ok=!native_check(bad,expected,Half) && ok;
   std::puts(ok ? "ACCURACY PASS" : "ACCURACY FAIL");
   return ok ? 0 : 1;
 }

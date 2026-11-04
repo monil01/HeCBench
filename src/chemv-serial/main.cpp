@@ -150,8 +150,11 @@ int main() {
     nan_fields += std::isnan(Y_gpu[i].Re) + std::isnan(Y_gpu[i].Im);
     inf_fields += std::isinf(Y_gpu[i].Re) + std::isinf(Y_gpu[i].Im);
   }
-  if (nan_fields || inf_fields)
+  if (nan_fields || inf_fields) {
     fprintf(stderr,"Source limitation: %d NaN and %d infinite final fields; original one-step CPU versus1000-step predicate is NaN-blind.\n",nan_fields,inf_fields);
+    printf("FAIL\n");
+    return EXIT_FAILURE;
+  }
 
   for (int i = 0; i < N; i++)
     if ((fabs(Y_cpu[i * INCY + 0].Re - Y_gpu[i * INCY + 0].Re) > 1e-3) ||

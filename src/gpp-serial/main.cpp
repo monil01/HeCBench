@@ -7,8 +7,10 @@
 
 #include "CustomComplex.h"
 #include "utils.h"
+#include "validation.h"
 
 int main(int argc, char **argv) {
+  bool correctness_ok = true;
 
   int number_bands = 0, nvband = 0, ncouls = 0, nodes_per_group = 0;
   if (argc == 1) {
@@ -221,13 +223,8 @@ int main(int argc, char **argv) {
       achtemp[iw] = CustomComplex<dataType>(achtemp_re[iw], achtemp_im[iw]);
 
     // Check for correctness
-    if (argc == 2) {
-      if (strcmp(argv[1], "benchmark") == 0)
-        correctness(0, achtemp[0]);
-      else if (strcmp(argv[1], "test") == 0)
-        correctness(1, achtemp[0]);
-    } else
-      correctness(1, achtemp[0]);
+    const char* label = argc == 2 && strcmp(argv[1], "benchmark") == 0 ? "Benchmark" : "Test";
+    correctness_ok = validate_gpp(number_bands, ncouls, ngpown, achtemp, label);
 
     printf("\n Final achtemp\n");
     achtemp[0].print();
@@ -251,5 +248,5 @@ int main(int argc, char **argv) {
   std::cout << "********** Total Time Taken **********= " << time * 1e-9 << " secs"
             << std::endl;
 
-  return 0;
+  return correctness_ok ? 0 : 1;
 }

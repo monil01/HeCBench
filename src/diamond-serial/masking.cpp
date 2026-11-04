@@ -152,7 +152,8 @@ const uint8_t Masking::bit_mask = 128;
 Masking::Masking(const Score_matrix &score_matrix)
 {
   const double lambda = score_matrix.lambda(); // 0.324032
-  std::fill(&likelihoodRatioMatrix_[0][0], &likelihoodRatioMatrix_[0][0] + size*size, 0.0);
+  for (unsigned r=0; r<size; ++r)
+    std::fill(likelihoodRatioMatrix_[r], likelihoodRatioMatrix_[r]+size, 0.0);
   for (unsigned i = 0; i < size; ++i) {
     mask_table_x_[i] = value_traits.mask_char;
     mask_table_bit_[i] = (uint8_t)i | bit_mask;

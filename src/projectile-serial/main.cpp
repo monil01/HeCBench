@@ -23,7 +23,7 @@ static void compute(const Projectile *input, Projectile *output, int n) {
     float cos_value = cosf(proj_angle * kPIValue / 180.0f);
     float total_time = fabsf((2.0f * proj_vel * sin_value)) / kGValue;
     float max_range = fabsf(proj_vel * total_time * cos_value);
-    float max_height = (proj_vel * proj_vel * sin_value * sin_value) / 2.0f * kGValue;
+    float max_height = (proj_vel * proj_vel * sin_value * sin_value) / (2.0f * kGValue);
     output[i] = {proj_angle, proj_vel, max_range, total_time, max_height};
   }
 }

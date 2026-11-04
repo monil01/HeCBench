@@ -3,8 +3,8 @@
 bool almostEqual(float a, float b) {
     int64_t ia = static_cast<int32_t>(float_bits(a));
     int64_t ib = static_cast<int32_t>(float_bits(b));
-    if (ia < 0) ia = 0x80000000LL - ia;
-    if (ib < 0) ib = 0x80000000LL - ib;
+    if (ia < 0) ia = -int64_t(float_bits(a) & 0x7fffffffU);
+    if (ib < 0) ib = -int64_t(float_bits(b) & 0x7fffffffU);
     return std::abs(ia - ib) <= 20; // Original geometry tolerance: MAX_ULPS.
 }
 

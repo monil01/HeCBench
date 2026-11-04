@@ -3,12 +3,69 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
+#include <cstring>
 #include <vector>
 
-struct Half2 {
-  float x;
-  float y;
+// Store the original CUDA binary16 values, not unrounded float substitutes.
+static uint16_t float_to_half(float x)
+{
+  uint32_t bits;
+  std::memcpy(&bits, &x, sizeof(bits));
+  const uint16_t sign = (bits >> 16) & 0x8000;
+  const unsigned exponent = (bits >> 23) & 0xff;
+  const uint32_t fraction = bits & 0x7fffff;
+  if (exponent == 255) return fraction ? 0x7fff : uint16_t(sign | 0x7c00);
+  if (exponent >= 143) return sign | 0x7c00;
+  if (exponent < 102) return sign;
+  const unsigned shift = exponent < 113 ? 126 - exponent : 13;
+  const uint32_t significand = exponent < 113 ? 0x800000 | fraction : fraction;
+  uint32_t rounded = significand >> shift;
+  const uint32_t remainder = significand & ((uint32_t(1) << shift) - 1);
+  const uint32_t halfway = uint32_t(1) << (shift - 1);
+  rounded += remainder > halfway || (remainder == halfway && (rounded & 1));
+  if (exponent >= 113) rounded += (exponent - 112) << 10;
+  return uint16_t(sign | rounded);
+}
+
+static float half_to_float(uint16_t bits)
+{
+  const uint32_t sign = uint32_t(bits & 0x8000) << 16;
+  unsigned exponent = (bits >> 10) & 31;
+  uint32_t fraction = bits & 1023, result;
+  if (!exponent && fraction) {
+    int unbiased = -14;
+    while (!(fraction & 1024)) { fraction <<= 1; --unbiased; }
+    result = sign | (uint32_t(unbiased + 127) << 23) | ((fraction & 1023) << 13);
+  } else {
+    result = sign | ((exponent == 31 ? 255 : exponent ? exponent + 112 : 0) << 23) |
+             (fraction << 13);
+  }
+  float value;
+  std::memcpy(&value, &result, sizeof(value));
+  return value;
+}
+
+struct Half {
+  uint16_t bits = 0;
+  Half() = default;
+  Half(float value) : bits(float_to_half(value)) {}
+  operator float() const { return half_to_float(bits); }
 };
+
+struct alignas(4) Half2 {
+  Half x;
+  Half y;
+};
+static_assert(sizeof(Half) == 2 && sizeof(Half2) == 4, "packed binary16 lanes");
+
+static Half half_max(Half a, Half b)
+{
+  // Original half_max selects an operand from the rounded subtraction sign.
+  // Half NaN signs are unspecified by PTX; choose positive NaN locally.
+  const Half difference(float(a) - float(b));
+  return difference.bits & 0x8000 ? b : a;
+}
 
 static constexpr size_t SERIAL_SIZE = 1u << 20;
 
@@ -25,8 +82,8 @@ static void hmax2(const std::vector<Half2>& a,
                   std::vector<Half2>& r)
 {
   for (size_t i = 0; i < r.size(); ++i) {
-    r[i].x = std::max(a[i].x, b[i].x);
-    r[i].y = std::max(a[i].y, b[i].y);
+    r[i].x = half_max(a[i].x, b[i].x);
+    r[i].y = half_max(a[i].y, b[i].y);
   }
 }
 
@@ -35,8 +92,8 @@ static void hmax_scalar(const std::vector<Half2>& a,
                         std::vector<Half2>& r)
 {
   for (size_t i = 0; i < r.size(); ++i) {
-    r[i].x = std::max(a[i].x, b[i].x);
-    r[i].y = std::max(a[i].y, b[i].y);
+    r[i].x = half_max(a[i].x, b[i].x);
+    r[i].y = half_max(a[i].y, b[i].y);
   }
 }
 

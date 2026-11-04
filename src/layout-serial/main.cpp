@@ -76,9 +76,15 @@ int main(int argc, char * argv[])
   // compute reference for verification
   int *reference = (int *)malloc(outputSize);
   memset(reference,0,outputSize);
-  for(int i=0; i < treeNumber; i++)
+  static_assert(sizeof(int)==4 && sizeof(unsigned int)==4, "32-bit sum contract");
+  for(int i=0; i < treeNumber; i++) {
+    // The kernels accumulate unsigned32 modulo2^32. Match those defined
+    // arithmetic/bit semantics without overflowing the signed reference.
+    unsigned int sum = 0;
     for(int j=0; j < treeSize; j++)
-      reference[i] += i * treeSize + j;
+      sum += static_cast<unsigned int>(i * treeSize + j);
+    memcpy(&reference[i], &sum, sizeof(sum));
+  }
 
 {
   //initialize aos data

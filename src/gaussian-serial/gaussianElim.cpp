@@ -1,8 +1,28 @@
 #include <math.h>
 #include <chrono>
+#include <stdexcept>
 #include "gaussianElim.h"
 
 #define BLOCK_SIZE_0 256
+
+// Preserve the original arithmetic unless division would use an exact zero.
+// Row interchange leaves Ax=b equivalent; prior multipliers follow the row.
+static void ensure_nonzero_pivot(float *a, float *b, float *m, int size, int t) {
+  if (!std::isfinite(a[size*t+t]))
+    throw std::runtime_error("nonfinite Gaussian pivot");
+  if (a[size*t+t] != 0.0f) return;
+  int row = t + 1;
+  while (row < size && a[size*row+t] == 0.0f) ++row;
+  if (row == size)
+    throw std::runtime_error("singular matrix: no nonzero Gaussian pivot");
+  if (!std::isfinite(a[size*row+t]))
+    throw std::runtime_error("nonfinite Gaussian replacement pivot");
+  for (int j = 0; j < size; ++j)
+    std::swap(a[size*t+j], a[size*row+j]);
+  std::swap(b[t], b[row]);
+  for (int j = 0; j < t; ++j)
+    std::swap(m[size*t+j], m[size*row+j]);
+}
 
 // create both matrix and right hand side, Ke Wang 2013/08/12 11:51:06
 void init_matrix(float *m, int size){
@@ -30,6 +50,7 @@ void init_matrix(float *m, int size){
 // reference implementation for verification
 void gaussian_reference(float *a, float *b, float *m, float* finalVec, int size) {
   for (int t=0; t<(size-1); t++) {
+    ensure_nonzero_pivot(a,b,m,size,t);
     for (int i = 0; i < size-1-t; i++) {
       m[size * (i + t + 1)+t] = 
         a[size * (i + t + 1) + t] / a[size * t + t];
@@ -112,6 +133,7 @@ int main(int argc, char *argv[]) {
   memcpy(m_host, m, size*size*sizeof(float));
   float* finalVec_host = (float *) malloc(size * sizeof(float));
 
+  try {
   // Compute the reference on a host
   gaussian_reference(a_host, b_host, m_host, finalVec_host, size);
 
@@ -129,6 +151,12 @@ int main(int argc, char *argv[]) {
   
   // Compute the backward phase on a host
   BackSub(a,b,finalVec,size);
+  } catch (const std::runtime_error& error) {
+    fprintf(stderr, "FAIL: %s\n", error.what());
+    free(m); free(a); free(b); free(finalVec);
+    free(a_host); free(m_host); free(b_host); free(finalVec_host);
+    return 1;
+  }
 
   if (!quiet) {
     printf("The result of array a is after forwardsub: \n");
@@ -145,7 +173,8 @@ int main(int argc, char *argv[]) {
   printf("Checking the results..\n");
   bool ok = true;
   for (int i = 0; i < size; i++) {
-    if (fabsf(finalVec[i] - finalVec_host[i]) > 1e-3) {
+    if (!std::isfinite(finalVec[i]) || !std::isfinite(finalVec_host[i]) ||
+        fabsf(finalVec[i] - finalVec_host[i]) > 1e-3) {
       ok = false; 
       printf("Result mismatch at index %d: %f(device)  %f(host)\n", 
           i, finalVec[i], finalVec_host[i]);
@@ -163,7 +192,7 @@ int main(int argc, char *argv[]) {
   free(m_host);
   free(b_host);
   free(finalVec_host);
-  return 0;
+  return ok ? 0 : 1;
 }
 
 /*------------------------------------------------------
@@ -176,6 +205,7 @@ void ForwardSub(float *a, float *b, float *m, int size, int timing) {
     auto start = std::chrono::steady_clock::now();
 
     for (int t=0; t<(size-1); t++) {
+      ensure_nonzero_pivot(a,b,m,size,t);
 
       for (int i = 0; i < size - 1 - t; i++) {
         m[size * (i + t + 1)+t] = 
@@ -275,6 +305,9 @@ void BackSub(float *a, float *b, float *finalVec, int size)
   // solve "bottom up"
   int i,j;
   for(i=0;i<size;i++){
+    if (!std::isfinite(a[size*(size-i-1)+(size-i-1)]) ||
+        a[size*(size-i-1)+(size-i-1)] == 0.0f)
+      throw std::runtime_error("singular or nonfinite Gaussian back-substitution pivot");
     finalVec[size-i-1]=b[size-i-1];
     for(j=0;j<i;j++)
     {

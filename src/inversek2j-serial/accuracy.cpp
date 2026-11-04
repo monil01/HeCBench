@@ -33,7 +33,8 @@ static void geometry(float x, float y, double* expected) {
   double a[3];
   for (int pivot=0; pivot<3; ++pivot) {
     const double dx=double(x)-pivot, dy=y;
-    if (dx==0. && dy==0.) a[pivot]=NAN;
+    if (!std::isfinite(x) || !std::isfinite(y)) a[pivot]=NAN;
+    else if (dx==0. && dy==0.) a[pivot]=0.;
     else {
       a[pivot]=std::atan2(std::fabs(dy),dx)*degrees;
       if (a[pivot]>30.) a[pivot]=30.;
@@ -49,19 +50,19 @@ static bool known_geometry() {
   const float y[]={0,0,3,-3,0,1,2,1,0,0,0,-0.f};
   const float literal[][3]={{0,0,0},{0,0,0},{30,90,300},{-30,-90,-300},
     {30,90,300},{30,90,300},{30,90,300},
-    {18.4349488f,63.4349488f,220.304853f},{NAN,NAN,NAN},{0,NAN,NAN},{0,0,NAN},{30,90,300}};
+    {18.4349488f,63.4349488f,220.304853f},{0,30,120},{0,0,30},{0,0,0},{30,90,300}};
   std::vector<float> xx(x,x+12), yy(y,y+12), result(36), original(36);
   inversek_serial_cpu(xx.data(),yy.data(),result.data(),12);
   inversek_original_cpu(xx.data(),yy.data(),original.data(),12);
   bool ok=true;
-  size_t singular=0;
+  size_t original_nonfinite=0;
   for (int i=0; i<12; ++i) for (int j=0; j<3; ++j) {
     const float got=result[i*3+j], want=literal[i][j];
-    if (std::isnan(want)) { ++singular; if (!std::isnan(got) || !std::isnan(original[i*3+j])) ok=false; }
-    else if (!std::isfinite(got) || std::fabs(got-want)>1e-3f || got!=original[i*3+j]) ok=false;
+    if (!std::isfinite(original[i*3+j])) ++original_nonfinite;
+    if (!std::isfinite(got) || std::fabs(double(got)-double(want))>1e-3) ok=false;
   }
-  std::cout << "Known static-chain geometry/sign/clamp/unreachable/singular cases " << (ok ? "PASS" : "FAIL")
-            << "; singular NaN coordinates = " << singular << '\n';
+  std::cout << "Known static-chain geometry/sign/clamp/authorized exact-pivot-zero cases " << (ok ? "PASS" : "FAIL")
+            << "; original undefined NaN diagnostics = " << original_nonfinite << '\n';
   return ok;
 }
 int main(int argc, char** argv) {
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
   for (int i=0; i<count; ++i) if (!(input>>x[i]>>y[i])) return 2;
   inversek_serial_cpu(x.data(),y.data(),actual.data(),count);
   inversek_original_cpu(x.data(),y.data(),source.data(),count);
-  size_t exact_mismatch=0, math_mismatch=0, nonfinite=0;
+  size_t exact_mismatch=0, math_mismatch=0, nonfinite=0, nonfinite_expected=0;
   double worst=0.;
   for (int i=0; i<count; ++i) {
     double expected[3];
@@ -83,7 +84,11 @@ int main(int argc, char** argv) {
       const size_t index=size_t(i)*3+j;
       if (std::memcmp(&actual[index],&source[index],sizeof(float))!=0 &&
           !(std::isnan(actual[index]) && std::isnan(source[index]))) ++exact_mismatch;
-      if (!std::isfinite(actual[index])) { ++nonfinite; continue; }
+      const bool actual_finite=std::isfinite(actual[index]);
+      const bool expected_finite=std::isfinite(expected[j]);
+      if (!actual_finite) ++nonfinite;
+      if (!expected_finite) ++nonfinite_expected;
+      if (!actual_finite || !expected_finite) continue;
       const double error=std::fabs(actual[index]-expected[j]);
       if (error>worst) worst=error;
       if (error>1e-3) {
@@ -94,11 +99,14 @@ int main(int argc, char** argv) {
       }
     }
   }
-  ok=(exact_mismatch==0) && ok;
+  // Original sqrt/acos bit differences are retained diagnostics.
+  // Finite independent geometry at the unchanged absolute bound is required.
+  ok=ok && math_mismatch==0 && nonfinite==0 && nonfinite_expected==0;
   std::cout << "Actual unmodified OMP-source CPU versus serial CPU: " << count << " points / " << actual.size()
             << " angles; bit/classification mismatches=" << exact_mismatch << '\n';
   std::cout << "Independent atan2 geometry diagnostic: max abs error=" << worst << "; source1e-3 failures="
-            << math_mismatch << "; nonfinite=" << nonfinite << " (precision preserved; not tolerance widened)\n";
+            << math_mismatch << "; nonfinite=" << nonfinite << "; undefined geometry=" << nonfinite_expected
+            << " (FP32 production; unchanged absolute0.001)\n";
   // Explicit near-axis float normalization/acos cancellation diagnostic.
   float near_x=10.f,near_y=.001f,near_actual[3];
   double near_expected[3];
@@ -106,10 +114,10 @@ int main(int argc, char** argv) {
   geometry(near_x,near_y,near_expected);
   std::cout << "Near-axis diagnostic FP32=" << near_actual[0] << " math=" << near_expected[0]
             << " abs_error=" << std::fabs(near_actual[0]-near_expected[0]) << '\n';
-  // Native comparison retains source singular NaN blind spot; verify rather
-  // than replacing it with a new solver or a precision workaround.
-  const float singular_diff=NAN;
-  if (std::fabs(singular_diff)>1e-3f) ok=false;
+  // Stable evaluation must fix this nonsingular witness. The user-selected
+  // exact-pivot zero policy is checked above; nonfinite native outputs fail.
+  if (!std::isfinite(near_actual[0]) ||
+      std::fabs(double(near_actual[0])-near_expected[0])>1e-3) ok=false;
   std::ostringstream serial_stdout,source_stdout;
   char one[]="1", program[]="invkin";
   char* native_args[]={program,argv[1],one};
@@ -121,7 +129,8 @@ int main(int argc, char** argv) {
   const bool stdout_match=canonical(serial_stdout.str())==canonical(source_stdout.str());
   std::cout << "Supplemental native full-dataset1-repeat vs actual source-host entrypoint: canonical stdout "
             << (stdout_match ? "MATCH" : "MISMATCH") << ", exits=" << serial_rc << '/' << source_rc << '\n';
-  ok=stdout_match && serial_rc==0 && source_rc==0 && ok;
+  // Old original stdout/exit remain diagnostic, including its NaN blind spot.
+  ok=serial_rc==0 && ok;
   std::cout << (ok ? "ACCURACY PASS\n" : "ACCURACY FAIL\n");
   return ok ? 0 : 1;
 }

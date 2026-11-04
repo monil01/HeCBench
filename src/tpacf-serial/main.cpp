@@ -75,11 +75,11 @@ int main(int argc, char* argv[])
   binbs = init_bins(args.bins_per_dec, args.min_angle, args.max_angle, args.angle_units, &tempnbins);
   writeBoundaries(binbs);
 
+  // Match the declared waterfall at dot zero: padding belongs to this bin.
   int zeroBin = 0;
-  int i;
-  for(i=0; i<NUMBINS-1; i++) {
-    if(0.0f > binbs[i]) {
-      zeroBin = i;
+  for(int i=30; i>=0; --i) {
+    if(0.0 < binbs[i]) {
+      zeroBin = i + 1;
       break;
     }
   }
@@ -153,7 +153,7 @@ double *init_bins(int bins_per_dec, float min_angle, float max_angle, int angle_
     binb[k] = -5.0;
   }
 
-  binb[30] = -5.0;
+  // Keep the computed final angular boundary; bin 31 is real overflow.
 
   return binb;
 }
@@ -206,7 +206,7 @@ void write_results(long long **DD, long long **RRS, long long **DRS, int njk, in
   }
 
   bb = pow(10, log10(min_angle) + nbins*1.0/bins_per_dec);
-  fprintf(outfile, ">%f %lld %lld %lld\n", bb, DD[0][nbins+1], DRS[0][nbins+1], RRS[0][nbins+1]);
+  fprintf(outfile, ">%f %lld %lld %lld\n", bb, DD[0][31], DRS[0][31], RRS[0][31]);
 
   fclose(outfile);
 }

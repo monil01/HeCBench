@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp validation.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c

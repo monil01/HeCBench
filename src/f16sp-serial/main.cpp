@@ -19,27 +19,62 @@ static void generate_input(half *x, half *y, size_t size)
 }
 
 static float kernel_fp16_accum(const half *ax, const half *ay,
-                               const half *bx, const half *by, size_t size)
+                               const half *bx, const half *by, size_t size,
+                               size_t grid = 0)
 {
-  half sx = 0;
-  half sy = 0;
-  for (size_t i = 0; i < size; ++i) {
-    sx = (half)(sx + (half)(ax[i] * bx[i]));
-    sy = (half)(sy + (half)(ay[i] * by[i]));
+  if (!grid) grid = (size + NUM_OF_THREADS - 1) / NUM_OF_THREADS;
+  float result = 0.f;
+  for (size_t team = 0; team < grid; ++team) {
+    half sh_x[NUM_OF_THREADS] = {}, sh_y[NUM_OF_THREADS] = {};
+    for (size_t lane = 0; lane < NUM_OF_THREADS; ++lane) {
+      half sx = 0, sy = 0;
+      for (size_t i = team * NUM_OF_THREADS + lane; i < size;
+           i += grid * NUM_OF_THREADS) {
+        sx += ax[i] * bx[i];
+        sy += ay[i] * by[i];
+      }
+      sh_x[lane] = sx;
+      sh_y[lane] = sy;
+    }
+    // Each phase serializes one original shared-memory/barrier tree level.
+    for (size_t width = NUM_OF_THREADS / 2; width; width /= 2) {
+      for (size_t lane = 0; lane < width; ++lane) {
+        sh_x[lane] += sh_x[lane + width];
+        sh_y[lane] += sh_y[lane + width];
+      }
+    }
+    result += (float)sh_x[0] + (float)sh_y[0];
   }
-  return (float)sx + (float)sy;
+  return result;
 }
 
 static float kernel_fp32_accum(const half *ax, const half *ay,
-                               const half *bx, const half *by, size_t size)
+                               const half *bx, const half *by, size_t size,
+                               size_t grid = 0)
 {
-  float sx = 0.f;
-  float sy = 0.f;
-  for (size_t i = 0; i < size; ++i) {
-    sx += (float)ax[i] * (float)bx[i];
-    sy += (float)ay[i] * (float)by[i];
+  if (!grid) grid = (size + NUM_OF_THREADS - 1) / NUM_OF_THREADS;
+  float result = 0.f;
+  for (size_t team = 0; team < grid; ++team) {
+    float sh_x[NUM_OF_THREADS] = {}, sh_y[NUM_OF_THREADS] = {};
+    for (size_t lane = 0; lane < NUM_OF_THREADS; ++lane) {
+      float sx = 0.f, sy = 0.f;
+      for (size_t i = team * NUM_OF_THREADS + lane; i < size;
+           i += grid * NUM_OF_THREADS) {
+        sx += (float)ax[i] * (float)bx[i];
+        sy += (float)ay[i] * (float)by[i];
+      }
+      sh_x[lane] = sx;
+      sh_y[lane] = sy;
+    }
+    for (size_t width = NUM_OF_THREADS / 2; width; width /= 2) {
+      for (size_t lane = 0; lane < width; ++lane) {
+        sh_x[lane] += sh_x[lane + width];
+        sh_y[lane] += sh_y[lane + width];
+      }
+    }
+    result += sh_x[0] + sh_y[0];
   }
-  return sx + sy;
+  return result;
 }
 
 static half dot_product(const half *ax, const half *ay,

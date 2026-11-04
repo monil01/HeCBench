@@ -28,18 +28,24 @@ filtering, cutoff, minimum-distance clamp, type-specific LJ, rational PME
 correction, Coulomb force, J/I buffer accumulation, both reduction trees and
 shift-force updates. No source stage is silently omitted.
 
-Host structs replace CUDA/gmx vector templates. Coordinates, forces, coefficients,
-polynomial intermediates and accumulations remain float32. Explicit std::fma
-models CUDA contraction at polynomial/norm/LJ/Coulomb multiply-adds; implicit
-contraction/fast math are disabled. Reciprocal sqrt is evaluated in double and
-rounded once to float as a host counterpart of __frsqrt_rn. Last-bit GPU identity
-is not claimed without execution comparison. Source J shuffle and I shared-memory
-reduction grouping are retained. Atomic updates become deterministic sequential
-block/lane updates; floating accumulation order can differ from concurrent CUDA.
+Host structs replace CUDA/gmx vector templates. Public coordinates, forces, coefficients and
+per-call outputs remain float32. To repair the retained dense-LJ cancellation
+failure against the unchanged analytic force bound, internal shifted geometry,
+radial factors, force products, register buffers and global scratch use double.
+Original float32 coefficient values, pair equations, masks, type indices, cutoff
+and clamp VALUES, reduction grouping and every physical call are retained.
+Higher-precision predicate evaluation need not have the same rounded branch bits.
+Each call starts from its public FP32 force input and publishes FP32 output;
+there is no wider state retained between calls. Explicit std::fma is used at
+polynomial/norm/LJ/Coulomb multiply-adds, with implicit contraction/fast math
+disabled. The public float pme_correction helper keeps its previous arithmetic.
+Original finite-FP32/source outcomes remain historical diagnostics; this accuracy
+repair does not claim original GPU bit identity or concurrent atomic ordering.
 
-Each repeated complete kernel call is measured with steady_clock; allocation,
-source initialization/reset, warm-up, invariant checking and DEBUG checksum I/O
-are outside timing. Source float-microsecond formatting is retained. Kernels live
+Each repeated complete kernel call is measured with steady_clock. Driver input
+allocation, initialization/reset, warm-up, invariant checking and DEBUG checksum
+I/O are outside timing. Internal precision scratch allocation, computation and
+FP32 publication are inside each timed kernel call and included in its cost. Source float-microsecond formatting is retained. Kernels live
 in a separate compilation unit without default LTO. HOST_FLAGS= disables optional
 native host ISA selection; CMake builds generic instructions. No threads, OpenMP,
 explicit SIMD, GPU runtime or vendor math libraries are needed.
@@ -47,7 +53,7 @@ explicit SIMD, GPU runtime or vendor math libraries are needed.
 `make check` uses separately named active fixtures, not changes to standard data.
 An independent double direct-pair oracle uses analytic erf/exponential Ewald
 forces instead of the source rational polynomial and does not use thread buffers
-or the kernel's force reductions.28 passing cases cover PME approximation, masks
+or the kernel's force reductions.30 regression cases cover PME approximation, masks
 (including bit31), exclusions, type coefficients, central self interactions,
 strict cutoff/clamp, shift/no-shift, repeated accumulation and multiple blocks.
 Isolated LJ/Coulomb/excluded-Coulomb/combined pairs also match finite differences
@@ -56,11 +62,13 @@ runbook when the source has no accuracy check/tolerance. Standard invariants are
 exact, not tolerance-based. The original benchmark prints no PASS; none added
 to normal timing output.
 
-Numerical limit recorded honestly: the first dense central LJ fixture at~0.03
-separation exceeded that tolerance under severe cancellation of enormous r^-14
-terms. It is not claimed to pass. Central selection is tested on stable Coulomb
-inputs and LJ derivatives on isolated stable pairs. Extreme dense-LJ cancellation
-remains unvalidated against GPU; its failure log is preserved for review.
+The original dense central LJ fixture at~0.03 separation remains in the
+regression suite with both shift settings, alongside the previous Coulomb-only
+and isolated-pair cases. Its historical FP32 cancellation failures and source
+contraction diagnostics are preserved. No failure is removed or accepted by a
+larger tolerance. Double intermediates address this measured accuracy defect;
+all outputs still require the unchanged analytic bound. GPU parity remains
+unclaimed.
 
 `python3 -B cross_verify.py` attempts an existing src/nbnxm-cuda/main read-only,
 with driver/device preflight and YAML100 arguments if executable. It does not

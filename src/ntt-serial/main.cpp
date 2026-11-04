@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "../ntt-cuda/modP.h"
+#include "modP.h"
 
 static void intt_3_64k_modcrt(uint32 numTeams,
                               uint32 *__restrict dst,

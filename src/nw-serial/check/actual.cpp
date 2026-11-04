@@ -66,8 +66,7 @@ int main(int argc,char **argv) {
     previous.swap(current);
   }
   oracleRequire(checked==count,"full matrix cell coverage");
-  // Genuine Bellman-optimal traceback from the actual final cell. Independent
-  // invariant, NOT used to replace the source's optional legacy traceback.
+  // Genuine Bellman-optimal traceback from the actual final cell.
   int i=n,j=n; int64_t accumulated=0; uint64_t optimalSteps=0;
   while(i || j) {
     size_t k=static_cast<size_t>(i)*s+j;
@@ -81,49 +80,36 @@ int main(int argc,char **argv) {
     ++optimalSteps;
   }
   oracleRequire(accumulated==d[count-1] && optimalSteps<=static_cast<uint64_t>(2*n),"optimal path score conservation");
-  // Independently simulate original peculiar legacy tie semantics, compare
-  // EVERY printed score, and quantify rather than hide Bellman violations.
+  // Every emitted score must follow the independently maximized edit graph.
   FILE *f=fopen(argv[2],"r"); oracleRequire(f!=nullptr,"trace open");
   char header[64]; oracleRequire(fgets(header,sizeof(header),f) &&
       strcmp(header,"print traceback value:\n")==0,"source trace header");
   auto nextValue=[&](int expected) {
-    int value; oracleRequire(fscanf(f,"%d",&value)==1 && value==expected,"every literal source trace score");
+    int value; oracleRequire(fscanf(f,"%d",&value)==1 && value==expected,"every optimal emitted trace score");
   };
-  i=n-1; j=n-1; nextValue(d[static_cast<size_t>(i)*s+j]);
-  uint64_t legacySteps=0,legacyNonBellman=0;
+  i=n; j=n; nextValue(d[static_cast<size_t>(i)*s+j]);
+  uint64_t traceSteps=0; int64_t traceScore=0;
   while(i || j) {
-    oracleRequire(i>=0 && j>=0 && legacySteps<static_cast<uint64_t>(2*n),"source trace bounds/progress");
+    oracleRequire(i>=0 && j>=0 && traceSteps<static_cast<uint64_t>(2*n),"trace bounds/progress");
     size_t k=static_cast<size_t>(i)*s+j;
-    int nw=(i && j)?d[k-s-1]:-999;
-    int west=j?d[k-1]:-999, north=i?d[k-s]:-999;
-    int candidateD=nw+ref[k],candidateW=west-penalty,candidateN=north-penalty;
-    int v=std::max({candidateD,candidateW,candidateN});
-    // Literal three sequential maps, not an else-if argmax replacement.
-    if(v==candidateD) v=nw;
-    if(v==candidateW) v=west;
-    if(v==candidateN) v=north;
-    nextValue(v);
-    if(v==nw) {
-      oracleRequire(i && j,"legacy invalid sentinel diagonal");
-      if(d[k]!=static_cast<int64_t>(nw)+ref[k]) ++legacyNonBellman;
-      --i; --j;
-    } else if(v==west) {
-      oracleRequire(j>0,"legacy invalid west");
-      if(d[k]!=static_cast<int64_t>(west)-penalty) ++legacyNonBellman;
-      --j;
-    } else {
-      oracleRequire(v==north && i>0,"legacy invalid north");
-      if(d[k]!=static_cast<int64_t>(north)-penalty) ++legacyNonBellman;
-      --i;
-    }
-    ++legacySteps;
+    const int64_t invalid=std::numeric_limits<int64_t>::min()/2;
+    int64_t candidates[3]={i&&j?static_cast<int64_t>(d[k-s-1])+ref[k]:invalid,
+                           j?static_cast<int64_t>(d[k-1])-penalty:invalid,
+                           i?static_cast<int64_t>(d[k-s])-penalty:invalid};
+    int choice=0;
+    for(int q=1;q<3;++q) if(candidates[q]>candidates[choice]) choice=q;
+    oracleRequire(candidates[choice]==d[k],"emitted path follows Bellman optimum");
+    traceScore+=choice==0?ref[k]:-penalty;
+    if(choice==0){--i;--j;}else if(choice==1)--j;else --i;
+    nextValue(d[static_cast<size_t>(i)*s+j]); ++traceSteps;
   }
   int extra; oracleRequire(fscanf(f,"%d",&extra)==EOF && fclose(f)==0,"source trace no extra scores");
+  oracleRequire(traceScore==d[count-1],"emitted complete path conserves optimal score");
   printf("{\"status\":\"PASS\",\"dimension\":%d,\"penalty\":%d,\"timed_repeats\":%d,\"warmups\":100,"
          "\"full_cells_checked\":%zu,\"full_scores_checked\":%llu,\"RNG_draws_checked\":%d,"
-         "\"optimal_score\":%d,\"optimal_path_steps\":%llu,\"legacy_trace_steps\":%llu,"
-         "\"legacy_non_Bellman_steps\":%llu,\"min_interior_score\":%lld,\"max_interior_score\":%lld}\n",
+         "\"optimal_score\":%d,\"optimal_path_steps\":%llu,\"emitted_trace_steps\":%llu,"
+         "\"emitted_non_Bellman_steps\":%llu,\"min_interior_score\":%lld,\"max_interior_score\":%lld}\n",
          n,penalty,repeats,count,static_cast<unsigned long long>(n)*n,2*n,d[count-1],
-         static_cast<unsigned long long>(optimalSteps),static_cast<unsigned long long>(legacySteps),
-         static_cast<unsigned long long>(legacyNonBellman),static_cast<long long>(minimum),static_cast<long long>(maximum));
+         static_cast<unsigned long long>(optimalSteps),static_cast<unsigned long long>(traceSteps),
+         0ULL,static_cast<long long>(minimum),static_cast<long long>(maximum));
 }

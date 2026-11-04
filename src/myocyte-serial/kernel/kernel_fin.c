@@ -46,8 +46,8 @@ kernel_fin(  fp *initvalu,
   //=====================================================================
 
   // decoded input parameters
-  BtotDyad      = parameter[2];                            //
-  CaMKIItotDyad = parameter[3];                            //
+  BtotDyad      = parameter[1]; // Same internal18 Btot field used by CAM.
+  CaMKIItotDyad = parameter[2]; // Same internal18 CaMKII total used by CAM.
 
   // set variables
   Vmyo = 2.1454e-11;                                  // [L]

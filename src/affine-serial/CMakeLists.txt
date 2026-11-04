@@ -1,8 +1,11 @@
-# affine-omp/CMakeLists.txt
-
-add_hecbench_benchmark(
-    NAME affine
-    MODEL omp
-    SOURCES main.cpp
-    CATEGORIES algorithms
-)
+cmake_minimum_required(VERSION 3.10)
+project(affine_serial LANGUAGES CXX)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+add_executable(main main.cpp kernel.cpp reference.cpp state_io.cpp)
+add_executable(accuracy accuracy.cpp kernel.cpp reference.cpp)
+foreach(target main accuracy)
+  target_compile_features(${target} PRIVATE cxx_std_17)
+  target_compile_options(${target} PRIVATE -fno-lto)
+endforeach()
+enable_testing()
+add_test(NAME affine-fixtures COMMAND accuracy --fixtures)

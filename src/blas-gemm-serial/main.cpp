@@ -1,16 +1,19 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <type_traits>
 #include <vector>
 
-static void rand_matrix(std::vector<double>& m)
+template <typename T>
+static void rand_matrix(std::vector<T>& m)
 {
   for (size_t i = 0; i < m.size(); i++) {
     m[i] = rand() % 2;
   }
 }
 
-static void print_2x2_matrix_values(const std::vector<double>& m, int ld, const char* name)
+template <typename T>
+static void print_2x2_matrix_values(const std::vector<T>& m, int ld, const char* name)
 {
   std::cout << std::endl;
   std::cout << "\t\t\t" << name << " = [ " << static_cast<float>(m[0 * ld + 0])
@@ -21,14 +24,15 @@ static void print_2x2_matrix_values(const std::vector<double>& m, int ld, const 
   std::cout << std::endl;
 }
 
+template <typename T>
 static void run_gemm_example(int m, int k, int n, int repeat)
 {
-  const double alpha = 2.0;
-  const double beta = 0.5;
+  const T alpha = T(2.0);
+  const T beta = T(0.5);
 
-  std::vector<double> a(static_cast<size_t>(m) * k);
-  std::vector<double> b(static_cast<size_t>(k) * n);
-  std::vector<double> c(static_cast<size_t>(m) * n);
+  std::vector<T> a(static_cast<size_t>(m) * k);
+  std::vector<T> b(static_cast<size_t>(k) * n);
+  std::vector<T> c(static_cast<size_t>(m) * n);
 
   srand(2);
   rand_matrix(a);
@@ -37,14 +41,19 @@ static void run_gemm_example(int m, int k, int n, int repeat)
 
   auto start = std::chrono::steady_clock::now();
   for (int r = 0; r < repeat; r++) {
-    std::vector<double> next = c;
+    std::vector<T> next = c;
     for (int row = 0; row < m; row++) {
       for (int col = 0; col < n; col++) {
-        double acc = 0.0;
+        // CPU implementation of the documented typed GEMM equation. Half
+        // inputs/outputs are binary16; this implementation contracts in FP32.
+        using Accum = std::conditional_t<std::is_same_v<T, _Float16>, float, T>;
+        Accum acc = 0.0;
         for (int inner = 0; inner < k; inner++) {
-          acc += a[row * k + inner] * b[inner * n + col];
+          acc += static_cast<Accum>(a[row * k + inner]) *
+                 static_cast<Accum>(b[inner * n + col]);
         }
-        next[row * n + col] = alpha * acc + beta * c[row * n + col];
+        next[row * n + col] = T(static_cast<Accum>(alpha) * acc +
+            static_cast<Accum>(beta) * static_cast<Accum>(c[row * n + col]));
       }
     }
     c.swap(next);
@@ -73,12 +82,12 @@ int main(int argc, char** argv)
   }
 
   std::cout << "\tRunning with half precision data type:" << std::endl;
-  run_gemm_example(m, k, n, repeat);
+  run_gemm_example<_Float16>(m, k, n, repeat);
 
   std::cout << "\tRunning with single precision data type:" << std::endl;
-  run_gemm_example(m, k, n, repeat);
+  run_gemm_example<float>(m, k, n, repeat);
 
   std::cout << "\tRunning with double precision data type:" << std::endl;
-  run_gemm_example(m, k, n, repeat);
+  run_gemm_example<double>(m, k, n, repeat);
   return 0;
 }

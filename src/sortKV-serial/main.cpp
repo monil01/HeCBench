@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <numeric>
-#include <random>
+#include "shuffle.h"
 #include <utility>
 #include <vector>
 
@@ -16,12 +16,11 @@ void sort_key_value(int n, int repeat, bool verify) {
   std::vector<T> vals(n);
   std::iota(keys.begin(), keys.end(), 0);
 
-  std::mt19937 rng(123);
   bool ok = true;
   double total_time = 0.0;
 
   for (int r = 0; r < repeat; ++r) {
-    std::shuffle(keys.begin(), keys.end(), rng);
+    restored_shuffle(keys);
     for (int i = 0; i < n; ++i) vals[i] = static_cast<T>(keys[i] % 256);
 
     std::vector<std::pair<int, T>> items(n);

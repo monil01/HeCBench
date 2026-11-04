@@ -29,14 +29,10 @@ int main() {
   QuarticMinimumCPU(n,a.data(),b.data(),c.data(),d.data(),e.data(),expected.data());
   quartic_serial(n,a.data(),b.data(),c.data(),d.data(),plain.data(),false);
   quartic_serial(n,a.data(),b.data(),c.data(),d.data(),partition.data(),true);
-  size_t nan=0;
   for(int i=0;i<n;++i) {
-    if(std::isnan(expected[i])) {
-      require(std::isnan(plain[i])&&std::isnan(partition[i]),"source exceptional classification");++nan;
-    } else {
-      require(std::isfinite(plain[i])&&std::abs(plain[i]-expected[i])<=1e-3f,"independent original CPU comparison");
-      require(plain[i]==partition[i],"all four stream partitions and remainder");
-    }
+    require(std::isfinite(expected[i])&&std::isfinite(plain[i])&&std::isfinite(partition[i]),"nonfinite solver output");
+    require(std::abs(plain[i]-expected[i])<=1e-3f,"corrected original CPU comparison");
+    require(plain[i]==partition[i],"all four stream partitions and remainder");
     if(i<128&&i%2) {
       double q=std::round((double(c[i])*.5/3)*1e5)/1e5;
       double r=std::round((-double(d[i])*.125)*1e5)/1e5;
@@ -48,11 +44,24 @@ int main() {
   float aa=1,bb=0,cc=0,dd=4,out=0;
   quartic_serial(1,&aa,&bb,&cc,&dd,&out,true);require(std::abs(out+1)<1e-6,"analytic -1");
   cc=2;dd=0;quartic_serial(1,&aa,&bb,&cc,&dd,&out,false);require(out==0,"analytic zero");
-  // Original zero-discriminant formula is deliberately not repaired.
-  cc=0;quartic_serial(1,&aa,&bb,&cc,&dd,&out,false);require(std::isnan(out),"source triple-root NaN retained");
+  // x^4 has its unique global minimum at exactly zero.
+  cc=0;quartic_serial(1,&aa,&bb,&cc,&dd,&out,false);require(out==0,"analytic triple-root zero");
+  // Asymmetric double well: compare the declared quartic, not A*x^4/4+...
+  bb=-4;cc=4;dd=-.25f;
+  const double asymmetric_minimum=2.0298959850506604;
+  quartic_serial(1,&aa,&bb,&cc,&dd,&out,false);
+  require(std::isfinite(out)&&std::abs(double(out)-asymmetric_minimum)<=1e-3,
+          "positive-A asymmetric global minimum, unsplit");
+  quartic_serial(1,&aa,&bb,&cc,&dd,&out,true);
+  require(std::isfinite(out)&&std::abs(double(out)-asymmetric_minimum)<=1e-3,
+          "positive-A asymmetric global minimum, partitions");
+  float ee=0;
+  QuarticMinimumCPU(1,&aa,&bb,&cc,&dd,&ee,&out);
+  require(std::isfinite(out)&&std::abs(double(out)-asymmetric_minimum)<=1e-3,
+          "positive-A asymmetric global minimum, owned CPU reference");
   for(int size=1;size<17;++size) {
     quartic_serial(size,a.data(),b.data(),c.data(),d.data(),plain.data(),true);
     for(int i=0;i<size;++i)require(std::abs(plain[i]-expected[i])<=1e-3,"tiny partition remainder");
   }
-  std::printf("PASS: %d original-CPU cases, %zu matching source NaNs, 64 independent bisection roots, analytical roots and16 partition sizes; finite absolute tolerance1e-3\n",n,nan);
+  std::printf("PASS: %d corrected original-CPU finite cases, 64 independent bisection roots, analytical roots and16 partition sizes; finite absolute tolerance1e-3\n",n);
 }

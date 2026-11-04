@@ -91,9 +91,12 @@ void quarticSolver_cpu(int n, float *A, float *B, float *C, float *D, float *b,
     Q[i] = (c[i] / 3) - ((b[i] * b[i]) / 9);
     R[i] = (b[i] * c[i]) / 6 - (b[i] * b[i] * b[i]) / 27 - 0.5 * d[i];
 
-    // round Q and R to get around problems caused by floating point precision
-    Q[i] = roundf(Q[i] * 1E5) / 1E5;
-    R[i] = roundf(R[i] * 1E5) / 1E5;
+    // Positive-A minimization retains the declared derivative's invariants.
+    // Preserve the unresolved negative-A rounding and its expression types.
+    if (!(A[i] > 0)) {
+      Q[i] = roundf(Q[i] * 1E5) / 1E5;
+      R[i] = roundf(R[i] * 1E5) / 1E5;
+    }
 
     Qint[i] = (Q[i] * Q[i] * Q[i]);
     Rint[i] = (R[i] * R[i]);
@@ -105,7 +108,13 @@ void quarticSolver_cpu(int n, float *A, float *B, float *C, float *D, float *b,
   for (int i = 0; i < n; ++i) {
     // comparing against 1E-5 to deal with potential problems with comparing
     // floats to zero
-    if (del[i] <= 1E-5) { // all 3 roots real
+    if (Q[i] == 0 && R[i] == 0) { // all roots real and equal
+      theta[i] = 0;
+      sqrtQ[i] = 0;
+      x1[i] = x2[i] = x3[i] = -(b[i] / 3);
+      min[i] = x1[i];
+    } else if (A[i] > 0 ? (del[i] <= 0 && Q[i] < 0)
+                       : del[i] <= 1E-5) { // all 3 roots real
 
       theta[i] = acosf((float)(R[i] / sqrtf((float)-(Q[i] * Q[i] * Q[i]))));
       sqrtQ[i] = 2 * sqrtf((float)-Q[i]);
@@ -133,6 +142,15 @@ void quarticSolver_cpu(int n, float *A, float *B, float *C, float *D, float *b,
         x2[i] = temp[i];
       } //{ swap(x1[i], x2[i]); }//swap
 
+      if (A[i] > 0) {
+        // The declared objective is A*x^4+B*x^3+C*x^2+D*x+E.
+        min[i] = A[i] * ((x1[i]*x1[i]*x1[i]*x1[i]) -
+                         (x3[i]*x3[i]*x3[i]*x3[i])) +
+                 B[i] * ((x1[i]*x1[i]*x1[i]) - (x3[i]*x3[i]*x3[i])) +
+                 C[i] * ((x1[i]*x1[i]) - (x3[i]*x3[i])) +
+                 D[i] * (x1[i] - x3[i]) <= 0 ? x1[i] : x3[i];
+      } else {
+      // No global minimum exists for negative A; retain its old finite output.
       min[i] =
           A[i] *
                           ((x1[i] * x1[i] * x1[i] * x1[i]) -
@@ -146,6 +164,7 @@ void quarticSolver_cpu(int n, float *A, float *B, float *C, float *D, float *b,
                   0
               ? x1[i]
               : x3[i];
+      }
     } else {
 
       x1[i] = cbrtf((float)(R[i] + sqrtf((float)del[i]))) +

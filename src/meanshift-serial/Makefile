@@ -30,12 +30,12 @@ clean:
 	rm -rf $(program) $(obj)
 
 run: $(program)
-	$(LAUNCHER) ./$(program) ../meanshift-cuda/dataset/data.csv ../meanshift-cuda/dataset/centroids.csv
+	$(LAUNCHER) ./$(program) data/data.csv data/centroids.csv
 
 accuracy: accuracy.cpp main.cpp utils.h constants.h
 	$(CC) $(CFLAGS) accuracy.cpp -o $@ $(LDFLAGS)
 
 check: accuracy
-	./accuracy ../meanshift-cuda/dataset/data.csv
+	./accuracy data/data.csv
 
 .PHONY: run clean check

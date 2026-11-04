@@ -43,6 +43,21 @@
  */
 
 #ifdef SERIAL_EGS
+#include <limits>
+
+// Preserve binary32 round-to-nearest overflow without an out-of-range cast.
+// The midpoint above max finite is 2^128 - 2^103; its tie rounds to infinity.
+static float rayleigh_inverse_float(double value) {
+  const double maximum = (double)std::numeric_limits<float>::max();
+  const double overflow_midpoint = 0x1.ffffffp127;
+  if (value > maximum)
+    return value < overflow_midpoint ? std::numeric_limits<float>::max()
+                                    : std::numeric_limits<float>::infinity();
+  if (value < -maximum)
+    return value > -overflow_midpoint ? -std::numeric_limits<float>::max()
+                                     : -std::numeric_limits<float>::infinity();
+  return (float)value;
+}
 
 #define MXGE        200
 #define MXRAYFF     100
@@ -904,7 +919,7 @@ void init_rayleigh_data(uint nmed, medium_t **media) {
     h_rayleigh_data[i].xgrid = (float)h_xgrid[i];
     h_rayleigh_data[i].fcum = (float)h_fcum[i];
     h_rayleigh_data[i].b_array = (float)h_b_array[i];
-    h_rayleigh_data[i].c_array = (float)h_c_array[i];
+    h_rayleigh_data[i].c_array = rayleigh_inverse_float(h_c_array[i]);
   }
 
   for (uint i = 0; i < nmed * MXGE; i++)

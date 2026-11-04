@@ -139,8 +139,8 @@ static void pointwise(const Parameters &p, Vec &out) {
       sum=next;
     }
     sum += correction;
-    // kernel_256_one_1024 uses local channel for affine parameters.
-    int affine=p.mode==5 ? oc%256 : oc;
+    // CUDA loads affine parameters with part*256 + in_channel == oc.
+    int affine=oc;
     float res=std::fma(p.scale[affine],sum,p.bias[affine]);
     out[pixel*p.no+oc]=(p.mode%2==0 && res<=0) ? 0 : res;
   }
@@ -170,7 +170,7 @@ static bool check(const Parameters &p, const Vec &out) {
           sum += term;
         }
       }
-      int a=p.mode==5 ? oc%256 : oc;
+      int a=oc;
       double ref=sum*p.scale[a]+p.bias[a];
       if (p.mode<2 || p.mode%2==0) ref=std::max(0.0,ref);
       size_t idx=p.mode<2 ? ((y+1)*16+x+1)*p.no+oc : (y*14+x)*p.no+oc;

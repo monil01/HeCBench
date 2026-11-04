@@ -25,7 +25,7 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp interval.h gpu_interval.h gpu_interval_lib.h gpu_interval_rounded_arith.h cpu_interval.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 %.o: %.c

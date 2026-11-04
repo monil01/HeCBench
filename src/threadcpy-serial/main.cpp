@@ -1,137 +1,80 @@
+#include <cerrno>
 #include <chrono>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <iostream>
+#include <memory>
+#include "kernel.h"
+#include "audit.h"
 
-static void copy_base_int(const int* in, int* out, size_t n) {
-  for (size_t i = 0; i < n; i++) {
-    out[i] = in[i];
+template <int vec_size,typename scalar_t>
+static bool test_threads_copy(size_t n,int repeat) {
+  std::unique_ptr<scalar_t[]> in_h(new scalar_t[n]),out_h(new scalar_t[n]);
+  std::unique_ptr<scalar_t[]> in_d(new scalar_t[n]),out_d(new scalar_t[n]);
+  std::unique_ptr<scalar_t[]> ref(new scalar_t[n]);
+  audit_begin(n,sizeof(scalar_t),vec_size,repeat);
+  for(size_t i=0;i<n;++i) {
+    int draw=std::rand();
+    in_h[i]=static_cast<float>(draw)/static_cast<float>(RAND_MAX);
+    audit_draw(draw,in_h.get()+i,i);
   }
+  std::memcpy(in_d.get(),in_h.get(),n*sizeof(scalar_t));
+  source_cpu_copy(in_h.get(),ref.get(),n,sizeof(scalar_t));
+  audit_inputs(in_h.get(),in_d.get(),ref.get());
+  reset_kernel_calls();
+  for(int i=0;i<100;++i)
+    threads_copy_kernel<scalar_t,vec_size>(in_d.get(),out_d.get(),n);
+  std::memcpy(out_h.get(),out_d.get(),n*sizeof(scalar_t));
+  int status=std::memcmp(out_h.get(),in_h.get(),n*sizeof(scalar_t));
+  std::cout<<(status?"FAIL":"PASS")<<std::endl;
+  audit_stage(in_h.get(),in_d.get(),out_d.get(),out_h.get(),ref.get(),0);
+  auto start=std::chrono::steady_clock::now();
+  for(int i=0;i<repeat;++i)
+    threads_copy_kernel_base<scalar_t>(in_d.get(),out_d.get(),n);
+  auto end=std::chrono::steady_clock::now();
+  auto time=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+  float avg_time_ms=time*1e-6/repeat;
+  float total_GBytes=2*n*sizeof(scalar_t)/1000.0/1000.0;
+  std::cout<<"Average base kernel execution time (ms):"<<avg_time_ms<<" Throughput:"
+           <<total_GBytes/avg_time_ms<<" GB/s"<<std::endl;
+  std::memcpy(out_h.get(),out_d.get(),n*sizeof(scalar_t));
+  audit_stage(in_h.get(),in_d.get(),out_d.get(),out_h.get(),ref.get(),1);
+  start=std::chrono::steady_clock::now();
+  for(int i=0;i<repeat;++i)
+    threads_copy_kernel<scalar_t,vec_size>(in_d.get(),out_d.get(),n);
+  end=std::chrono::steady_clock::now();
+  time=std::chrono::duration_cast<std::chrono::nanoseconds>(end-start).count();
+  avg_time_ms=time*1e-6/repeat;
+  std::cout<<"Average kernel execution time (ms):"<<avg_time_ms<<" Throughput:"
+           <<total_GBytes/avg_time_ms<<" GB/s"<<std::endl;
+  std::memcpy(out_h.get(),out_d.get(),n*sizeof(scalar_t));
+  audit_stage(in_h.get(),in_d.get(),out_d.get(),out_h.get(),ref.get(),2);
+  return status==0;
 }
-
-static void copy_base_short(const short* in, short* out, size_t n) {
-  for (size_t i = 0; i < n; i++) {
-    out[i] = in[i];
-  }
+static bool parse(const char *s,size_t low,size_t high,size_t &v) {
+  if(!s || !*s)return false;
+  for(const char *p=s;*p;++p)if(*p<'0'||*p>'9')return false;
+  errno=0;char *end=nullptr;unsigned long long x=std::strtoull(s,&end,10);
+  if(errno || *end || x<low || x>high)return false;
+  v=size_t(x);return true;
 }
-
-static void copy_base_char(const char* in, char* out, size_t n) {
-  for (size_t i = 0; i < n; i++) {
-    out[i] = in[i];
+#define CASE(V,T,M) std::cout<<#T #V ": ";ok=test_threads_copy<V,T>(numel*M,int(repeat))&&ok
+int main(int argc,char **argv) {
+  size_t repeat=0,numel=size_t(1024)*1024*256+2;
+  if((argc!=2 && argc!=3) || !parse(argv[1],1,INT_MAX,repeat) ||
+     (argc==3 && !parse(argv[2],1,(SIZE_MAX-4096)/16,numel))) {
+    std::cerr<<"Usage: "<<argv[0]<<" <repeat> [elements]"<<std::endl;return 1;
   }
-}
-
-template <typename T, int vec_size>
-static void copy_vectorized_equivalent(const T* in, T* out, size_t n) {
-  const size_t block_work_size = 256 * vec_size;
-  const size_t num_blocks = (n + block_work_size - 1) / block_work_size;
-  for (size_t block = 0; block < num_blocks; block++) {
-    for (size_t t = 0; t < 256; t++) {
-      const size_t index = block * block_work_size + t * vec_size;
-      if (index >= n) {
-        continue;
-      }
-      const size_t remaining = n - index;
-      const size_t limit = remaining < static_cast<size_t>(vec_size)
-                               ? remaining
-                               : static_cast<size_t>(vec_size);
-      for (size_t i = 0; i < limit; i++) {
-        out[index + i] = in[index + i];
-      }
-    }
-  }
-}
-
-template <int vec_size, typename scalar_t>
-static int test_threads_copy(size_t n, int repeat) {
-  scalar_t* in = new scalar_t[n];
-  scalar_t* out = new scalar_t[n];
-  for (size_t i = 0; i < n; i++) {
-    in[i] = static_cast<scalar_t>(
-        static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX));
-  }
-
-  copy_vectorized_equivalent<scalar_t, vec_size>(in, out, n);
-  int status = std::memcmp(out, in, sizeof(scalar_t) * n);
-  std::cout << (status ? "FAIL" : "PASS") << std::endl;
-
-  auto start = std::chrono::steady_clock::now();
-  for (int i = 0; i < repeat; i++) {
-    if constexpr (sizeof(scalar_t) == sizeof(int)) {
-      copy_base_int(reinterpret_cast<const int*>(in), reinterpret_cast<int*>(out), n);
-    } else if constexpr (sizeof(scalar_t) == sizeof(short)) {
-      copy_base_short(reinterpret_cast<const short*>(in), reinterpret_cast<short*>(out), n);
-    } else {
-      copy_base_char(reinterpret_cast<const char*>(in), reinterpret_cast<char*>(out), n);
-    }
-  }
-  auto end = std::chrono::steady_clock::now();
-  auto time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  float avg_time_ms = time * 1e-6f / repeat;
-  const float total_gbytes = 2.0f * n * sizeof(scalar_t) / 1000.0f / 1000.0f;
-  std::cout << "Average base kernel execution time (ms):" << avg_time_ms
-            << " Throughput:" << total_gbytes / avg_time_ms << " GB/s" << std::endl;
-
-  start = std::chrono::steady_clock::now();
-  for (int i = 0; i < repeat; i++) {
-    copy_vectorized_equivalent<scalar_t, vec_size>(in, out, n);
-  }
-  end = std::chrono::steady_clock::now();
-  time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
-  avg_time_ms = time * 1e-6f / repeat;
-  std::cout << "Average kernel execution time (ms):" << avg_time_ms
-            << " Throughput:" << total_gbytes / avg_time_ms << " GB/s" << std::endl;
-
-  delete[] in;
-  delete[] out;
-  return status ? 2 : 0;
-}
-
-int main(int argc, char* argv[]) {
-  if (argc != 2 && argc != 3) {
-    std::cout << "Usage: " << argv[0] << " <repeat> [elements]" << std::endl;
-    return 1;
-  }
-
-  const int repeat = std::atoi(argv[1]);
-  const size_t numel = argc == 3 ? static_cast<size_t>(std::atoll(argv[2]))
-                                 : static_cast<size_t>(1024 * 1024 + 2);
-  std::cout << "1GB threads copy test ..." << std::endl;
-  std::srand(19937);
-
-  int failures = 0;
-  std::cout << "int1: ";
-  failures |= test_threads_copy<1, int>(numel, repeat);
-  std::cout << "int2: ";
-  failures |= test_threads_copy<2, int>(numel, repeat);
-  std::cout << "int4: ";
-  failures |= test_threads_copy<4, int>(numel, repeat);
-  std::cout << "int8: ";
-  failures |= test_threads_copy<8, int>(numel, repeat);
-  std::cout << "int16: ";
-  failures |= test_threads_copy<16, int>(numel, repeat);
-
-  std::cout << "short1: ";
-  failures |= test_threads_copy<1, short>(numel * 2, repeat);
-  std::cout << "short2: ";
-  failures |= test_threads_copy<2, short>(numel * 2, repeat);
-  std::cout << "short4: ";
-  failures |= test_threads_copy<4, short>(numel * 2, repeat);
-  std::cout << "short8: ";
-  failures |= test_threads_copy<8, short>(numel * 2, repeat);
-  std::cout << "short16: ";
-  failures |= test_threads_copy<16, short>(numel * 2, repeat);
-
-  std::cout << "char1: ";
-  failures |= test_threads_copy<1, char>(numel * 4, repeat);
-  std::cout << "char2: ";
-  failures |= test_threads_copy<2, char>(numel * 4, repeat);
-  std::cout << "char4: ";
-  failures |= test_threads_copy<4, char>(numel * 4, repeat);
-  std::cout << "char8: ";
-  failures |= test_threads_copy<8, char>(numel * 4, repeat);
-  std::cout << "char16: ";
-  failures |= test_threads_copy<16, char>(numel * 4, repeat);
-
-  return failures ? 2 : 0;
+  try {
+    audit_initialize();
+    std::cout<<"1GB threads copy test ..."<<std::endl;
+    std::srand(19937);
+    bool ok=true;
+    CASE(1,int,1);CASE(2,int,1);CASE(4,int,1);CASE(8,int,1);CASE(16,int,1);
+    CASE(1,short,2);CASE(2,short,2);CASE(4,short,2);CASE(8,short,2);CASE(16,short,2);
+    CASE(1,char,4);CASE(2,char,4);CASE(4,char,4);CASE(8,char,4);CASE(16,char,4);
+    return ok?0:2;
+  }catch(const std::exception &e){std::cerr<<"threadcpy: "<<e.what()<<std::endl;return 1;}
 }

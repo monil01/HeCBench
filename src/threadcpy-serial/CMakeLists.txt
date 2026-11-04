@@ -1,1 +1,5 @@
-add_executable(threadcpy-serial main.cpp)
+cmake_minimum_required(VERSION 3.18)
+project(threadcpy_serial LANGUAGES CXX)
+add_executable(threadcpy-serial main.cpp kernel.cpp audit.cpp)
+target_compile_features(threadcpy-serial PRIVATE cxx_std_17)
+target_compile_options(threadcpy-serial PRIVATE -O3 -Wall -Wextra -fno-lto)

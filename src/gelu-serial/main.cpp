@@ -23,6 +23,20 @@ static void gelu_bias_loop(half_t *src, const half_t *bias, int batch_size,
   }
 }
 
+static void gelu_bias_loop_base(half_t *src, const half_t *bias, int batch_size,
+                                int width, int height) {
+  for (int batch = 0; batch < batch_size; batch++) {
+    for (int x = 0; x < height; x++) {
+      int index = batch * width * height + x * width;
+      for (int y = 0; y < width; y++) {
+        half_t v = src[index + y] + bias[y];
+        float t = (float)v;
+        src[index + y] = (half_t)gelu(t);
+      }
+    }
+  }
+}
+
 int main(int argc, char *argv[]) {
   if (argc != 5) {
     std::printf("Usage: %s <batch> <sequence length> <hidden dimension> <repeat>\n", argv[0]);
@@ -72,7 +86,7 @@ int main(int argc, char *argv[]) {
 
   start = std::chrono::steady_clock::now();
   for (int i = 0; i < repeat; i++) {
-    gelu_bias_loop(output, bias, batch_size, hidden_dim, seq_len);
+    gelu_bias_loop_base(output, bias, batch_size, hidden_dim, seq_len);
   }
   end = std::chrono::steady_clock::now();
   time = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();

@@ -538,7 +538,10 @@ embedded_fehlberg_7_8(
   //    DEALLOCATION
   MYOCYTE_AUDIT("rk_result", finavalu, EQUATIONS);
   MYOCYTE_AUDIT("rk_error", error, EQUATIONS);
-  MYOCYTE_AUDIT("rk_mutated_input", initvalu, EQUATIONS);
+  // Restore the input state: rejected attempts retry the SAME initial value,
+  // and previously stored output rows remain values at their original times.
+  memcpy(initvalu, initvalu_temp, EQUATIONS*sizeof(fp));
+  MYOCYTE_AUDIT("rk_restored_input", initvalu, EQUATIONS);
 
   free(initvalu_temp);
   for (i = 0; i < 13; ++i) free(finavalu_temp[i]);

@@ -25,6 +25,7 @@ const float EPS = 0.5e-5f;
 float  distance_host ( int /*i*/, float latitude_1, float longitude_1,
                        float latitude_2, float longitude_2 )
 {
+  if (latitude_1 == latitude_2 && longitude_1 == longitude_2) return 0.0f;
   float  dist ;
   float  rad_latitude_1 ;
   float  rad_latitude_2 ;
@@ -96,6 +97,8 @@ void distance_serial(const float4* VA, float* VC, const size_t N, const int iter
         float  dist, BAZ , C , C2A , CU1 , CU2 , CX , CY , CZ ,
                D , E , FAZ , SA , SU1 , SX  , SY , TU1 , TU2 , X , Y ; 
 
+        if (VA[i].x == VA[i].z && VA[i].y == VA[i].w) { VC[i] = 0.0f; continue; }
+
         const float rad_latitude_1  = VA[i].x * GDC_DEG_TO_RAD ;
         const float rad_longitude_1 = VA[i].y * GDC_DEG_TO_RAD ;
         const float rad_latitude_2  = VA[i].z * GDC_DEG_TO_RAD ;
@@ -153,14 +156,19 @@ void distance_serial(const float4* VA, float* VC, const size_t N, const int iter
   }
 }
 
-void verify(int size, const float *output, const float *expected_output) {
+bool verify(int size, const float *output, const float *expected_output) {
   float error_rate = 0;
   for (int i = 0; i < size; i++) {
+    if (!std::isfinite(output[i]) || !std::isfinite(expected_output[i])) {
+      fprintf(stderr, "Nonfinite distance at pair %d\n", i);
+      return false;
+    }
     if (fabs(output[i] - expected_output[i]) > error_rate) {
       error_rate = fabs(output[i] - expected_output[i]);
     }
   }
   printf("The maximum error in distance for single precision is %f\n", error_rate); 
+  return true;
 }
 
 int main(int argc, char** argv) {
@@ -245,10 +253,10 @@ int main(int argc, char** argv) {
 
   distance_serial(input, output, N, iteration);
 
-  verify(N, output, expected_output);
+  const bool finite = verify(N, output, expected_output);
 
   free(input);
   free(output);
   free(expected_output);
-  return 0;
+  return finite ? 0 : 1;
 }

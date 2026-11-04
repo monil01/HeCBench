@@ -16,13 +16,10 @@ static void generate(int n,float *data) {
   for(int i=0;i<n;++i) data[i]=dist(generator);
 }
 static bool compare(const std::vector<float>&a,const std::vector<float>&b) {
-  size_t degeneracies=0;
   for(size_t i=0;i<a.size();++i)
-    if(std::isnan(a[i])&&std::isnan(b[i])) {++degeneracies;}
-    else if(!std::isfinite(a[i])||!std::isfinite(b[i])||fabsf(a[i]-b[i])>1e-3f) {
+    if(!std::isfinite(a[i])||!std::isfinite(b[i])||fabsf(a[i]-b[i])>1e-3f) {
       std::fprintf(stderr,"Mismatch %zu: %.9g versus %.9g\n",i,a[i],b[i]);return false;
     }
-  if(degeneracies) std::fprintf(stderr,"Source degeneracies: %zu matching NaNs; %zu finite outputs checked\n",degeneracies,a.size()-degeneracies);
   return true;
 }
 int main(int argc,char **argv) {

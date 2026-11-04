@@ -61,9 +61,9 @@ void symmetric(const std::vector<Point> &p, const std::vector<int> &owner,
     auto &row = h[owner[i]];
     // CUDA histogram rows belong to the smaller endpoint's jackknife.
     for (int j=i+1; j<n; ++j) ++row[pairBin(p[i], p[j])];
-    // Diagonal and upper triangle are represented by sentinel bin 31.
-    // Only rows inside the current 16384-point tile are sent to histogram.
-    row[31] += i%tile + 1;
+    // Keep ignored diagonal/triangle entries separate from real overflow 31.
+    // The source histogram already has NUMBINS=64 counter slots.
+    row[NUMBINS-1] += i%tile + 1;
     row[bin(0.0)] += padded(n)-n;
   }
 }
@@ -100,14 +100,13 @@ void doComputeSerial(char *dataName, char *randomName, int nr, int nd, int nq,
     auto t3=Clock::now();
     io+=seconds(t0,t1); tx+=seconds(t1,t2); tr+=seconds(t2,t3);
   }
-  // Preserve source corrections exactly, even for unequal catalog sizes:
-  // source DD correction uses random padding and zeroBin's first sentinel.
+  // Remove the padding introduced by each producer from its zero-dot bin.
   long long pad=padded(nq)-nq;
   for (int r=0; r<nr; ++r) {
     rr[r][zeroBin]-=pad*nq;
     for (int k=0; k<njk; ++k) dr[r*njk+k][zeroBin]-=pad*sizes[k];
   }
-  for (int k=0; k<njk; ++k) dd[k][zeroBin]-=pad*sizes[k];
+  for (int k=0; k<njk; ++k) dd[k][zeroBin]-=1ll*(padded(nd)-nd)*sizes[k];
   *DDs=static_cast<long long*>(calloc(nBins*njk,sizeof(long long)));
   *DRs=static_cast<long long*>(calloc(static_cast<size_t>(nBins)*njk*nr,sizeof(long long)));
   *RRs=static_cast<long long*>(calloc(static_cast<size_t>(nBins)*nr,sizeof(long long)));

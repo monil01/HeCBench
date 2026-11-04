@@ -933,6 +933,22 @@ refactorMFFCPerform(bool fUseZeros, int cutSize,
     ); });
     hostSynchronize();
 
+    // A fanin-key hash retains only one ID for duplicate old gates. Preserve
+    // every retained old identity, as required by the original cone contract,
+    // and apply root remappings even when that root was not a hash entry.
+    for (int nodeId = nPIs + 1; nodeId < nObjs; ++nodeId) {
+        if (vOldRoot2NewRootLits[nodeId] != -1) {
+            vFanin0New[nodeId] = dUtils::AigConst1;
+            vFanin1New[nodeId] = vOldRoot2NewRootLits[nodeId];
+        } else {
+            int cone = vNode2ConeResynIdx[nodeId];
+            if (cone == -1 || vSelectedSubgInd[cone] == -1) {
+                vFanin0New[nodeId] = d_pFanin0[nodeId];
+                vFanin1New[nodeId] = d_pFanin1[nodeId];
+            }
+        }
+    }
+
     auto reorderStartTime = clock();
     auto [nObjsNew, vhFanin0New, vhFanin1New, vhOutsNew, nLevelsNew] = reorder(
         vFanin0New, vFanin1New, pOuts, nPIs, nPOs, nObjs, nBufferLen

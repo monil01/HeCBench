@@ -1,5 +1,5 @@
 #pragma once
 #include <cstdio>
-#include <cmath>
+#include <math.h>
 #define NUMBINS 64
 

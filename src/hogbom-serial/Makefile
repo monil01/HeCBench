@@ -24,7 +24,7 @@ $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 main.o: $(src)/main.cpp $(src)/utils.h $(src)/timer.h $(src)/reference.h $(src)/kernels.h
 	$(CC) $(CFLAGS) -c $< -o $@
-reference.o: $(src)/reference.cpp $(src)/reference.h
+reference.o: reference.cpp $(src)/reference.h
 	$(CC) $(CFLAGS) -c $< -o $@
 timer.o: $(src)/timer.cpp $(src)/timer.h
 	$(CC) $(CFLAGS) -c $< -o $@

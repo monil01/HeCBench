@@ -1,3 +1,4 @@
+#include "summary_stats.h"
 #include <cstdlib>
 #include <cerrno>
 #include <climits>
@@ -220,9 +221,8 @@ int main(int argc, char* argv[]) {
   
     evidence_ok = vmc_write_state(0, Npoint, x1,y1,z1,x2,y2,z2,psi,stats,ranstates,nullptr) && evidence_ok;
     // Accumulators for averages over blocks --- use doubles
-    double r1_tot = ZERO,  r1_sq_tot = ZERO;
-    double r2_tot = ZERO,  r2_sq_tot = ZERO;
-    double r12_tot = ZERO, r12_sq_tot = ZERO;
+    double r1_tot = ZERO, r2_tot = ZERO, r12_tot = ZERO;
+    VmcMoments moments[3];
     double naccept = ZERO;  // Keeps track of propagation efficiency
   
     double time = 0.0;
@@ -256,18 +256,28 @@ int main(int argc, char* argv[]) {
       printf(" block %6d  %.6f  %.6f  %.6f\n", sample, s.r1, s.r2, s.r12);
   #endif
   
-      r1_tot += s.r1;   r1_sq_tot += s.r1*s.r1;
-      r2_tot += s.r2;   r2_sq_tot += s.r2*s.r2;
-      r12_tot += s.r12; r12_sq_tot += s.r12*s.r12;
+      r1_tot += s.r1;
+      r2_tot += s.r2;
+      r12_tot += s.r12;
+      moments[0].add(s.r1);
+      moments[1].add(s.r2);
+      moments[2].add(s.r12);
     }
   
-    r1_tot /= Nsample; r1_sq_tot /= Nsample; 
-    r2_tot /= Nsample; r2_sq_tot /= Nsample; 
-    r12_tot /= Nsample; r12_sq_tot /= Nsample; 
+    r1_tot /= Nsample;
+    r2_tot /= Nsample;
+    r12_tot /= Nsample; 
     
-    double r1s = sqrt((r1_sq_tot - r1_tot*r1_tot) / Nsample);
-    double r2s = sqrt((r2_sq_tot - r2_tot*r2_tot) / Nsample);
-    double r12s = sqrt((r12_sq_tot - r12_tot*r12_tot) / Nsample);
+    const double r1s = moments[0].standard_error();
+    const double r2s = moments[1].standard_error();
+    const double r12s = moments[2].standard_error();
+    if (!std::isfinite(r1_tot) || !std::isfinite(r2_tot) ||
+        !std::isfinite(r12_tot) || !std::isfinite(r1s) ||
+        !std::isfinite(r2s) || !std::isfinite(r12s) ||
+        !std::isfinite(naccept)) {
+      std::fprintf(stderr, "Nonfinite VMC summary rejected\n");
+      return 1;
+    }
     
     printf(" <r1>  = %.6f +- %.6f\n", r1_tot, r1s);
     printf(" <r2>  = %.6f +- %.6f\n", r2_tot, r2s);

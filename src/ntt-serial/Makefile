@@ -7,7 +7,7 @@ program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../ntt-cuda
+CFLAGS := $(EXTRA_CFLAGS) -std=c++17 -Wall
 LDFLAGS =
 
 ifeq ($(DEBUG),yes)
@@ -20,7 +20,7 @@ endif
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp ../ntt-cuda/modP.h
+%.o: %.cpp modP.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

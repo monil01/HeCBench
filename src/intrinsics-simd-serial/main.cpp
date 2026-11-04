@@ -13,8 +13,10 @@ template <typename T>
 T lane(u32 value, int index) {
   if constexpr (sizeof(T) == 1) {
     return static_cast<T>((value >> (index * 8)) & 0xffu);
-  } else {
+  } else if constexpr (sizeof(T) == 2) {
     return static_cast<T>((value >> (index * 16)) & 0xffffu);
+  } else {
+    return static_cast<T>(value);
   }
 }
 
@@ -22,7 +24,8 @@ template <typename T>
 u32 pack_lane(T value, int index) {
   using U = std::make_unsigned_t<T>;
   return (static_cast<u32>(static_cast<U>(value)) &
-          (sizeof(T) == 1 ? 0xffu : 0xffffu)) << (index * sizeof(T) * 8);
+          (sizeof(T) == 1 ? 0xffu : sizeof(T) == 2 ? 0xffffu : 0xffffffffu))
+         << (index * sizeof(T) * 8);
 }
 
 template <typename T, typename F>

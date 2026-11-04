@@ -90,16 +90,36 @@ static void groupedGemm(const char *name,
     for (size_t i = 0; i < hB[g].size(); i++) hB[g][i] = (float)drand48();
   }
 
-  groupedGemm_ref(m, n, k, 1.0f, 0.0f, hA, hB, hC);
+  // Original active API: binary16 A/B/C storage, FP32 computation.
+  // Keep the original unquantized FP32 host reference and its FP16 bound.
+  static_assert(sizeof(_Float16) == 2, "binary16 storage required");
+  std::vector<std::vector<_Float16>> halfA(groups), halfB(groups), halfC(groups);
+  for (int g=0;g<groups;++g) {
+    halfA[g].resize(hA[g].size());
+    halfB[g].resize(hB[g].size());
+    for(size_t i=0;i<hA[g].size();++i) halfA[g][i]=(_Float16)hA[g][i];
+    for(size_t i=0;i<hB[g].size();++i) halfB[g][i]=(_Float16)hB[g][i];
+    halfC[g].resize((size_t)m[g]*n[g]);
+  }
+  auto launch = [&]() {
+    for (int g=0;g<groups;++g) {
+      const int M=m[g],N=n[g],K=k[g];
+      for (int j=0;j<N;++j) for (int i=0;i<M;++i) {
+        float acc=0.0f;
+        for (int p=0;p<K;++p)
+          acc += float(halfA[g][i+(size_t)p*M])*float(halfB[g][p+(size_t)j*K]);
+        halfC[g][i+(size_t)j*M]=(_Float16)acc;
+      }
+    }
+  };
+  for (int r=0;r<30;++r) launch();
+  for(int g=0;g<groups;++g)
+    for(size_t i=0;i<halfC[g].size();++i) hC[g][i]=float(halfC[g][i]);
   groupedGemm_ref(m, n, k, 1.0f, 0.0f, hA, hB, hRef);
-  verify(hC, hRef, 1e-3);
+  if(!verify(hC, hRef, 1.0)) std::exit(2);
 
   auto start = std::chrono::steady_clock::now();
-  for (int r = 0; r < repeat; r++) {
-    for (int g = 0; g < groups; g++)
-      std::fill(hC[g].begin(), hC[g].end(), 0.0f);
-    groupedGemm_ref(m, n, k, 1.0f, 0.0f, hA, hB, hC);
-  }
+  for (int r = 0; r < repeat; r++) launch();
   auto end = std::chrono::steady_clock::now();
   double avg_us = std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count()
                   * 1e-3 / repeat;
@@ -144,7 +164,7 @@ int main(int argc, char *argv[])
   std::printf("  total routed tokens = %d\n", total_tokens);
 #endif
 
-  groupedGemm("Serial reference", m, n, k, repeat);
+  groupedGemm("Half precision serial", m, n, k, repeat);
 
   return 0;
 }

@@ -132,7 +132,7 @@ redux_semblances(const real* __restrict num,
       }
     }
 
-    ctr[cdp_id*ns + t0] = max_c % nc;
+    ctr[cdp_id*ns + t0] = max_c < 0 ? -1 : max_c % nc;
     str[cdp_id*ns + t0] = max_sem;
     stk[cdp_id*ns + t0] = max_c > -1 ? stt[max_c] : 0;
   }

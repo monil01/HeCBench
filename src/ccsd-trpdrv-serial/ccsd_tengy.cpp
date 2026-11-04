@@ -1,3 +1,9 @@
+static inline void ccsd_compensated_add(double term,double&sum,double&correction) {
+  const double adjusted=term-correction;
+  const double updated=sum+adjusted;
+  correction=(updated-sum)-adjusted;
+  sum=updated;
+}
 #include <chrono>
 
 #define BLOCK_SIZE 16
@@ -15,6 +21,7 @@ long ccsd_tengy_gpu(
     const int ncor, const int nocc, const int nvir)
 {
   double emp5i = 0.0, emp4i = 0.0, emp5k = 0.0, emp4k = 0.0;
+  double correction4i=0,correction4k=0,correction5i=0,correction5k=0;
   long time = 0.0;
 
   {
@@ -49,13 +56,13 @@ long ccsd_tengy_gpu(
         const double f4ncb = f4n[cb];
         const double f4tcb = f4t[cb];
 
-        emp4i += denom * (f1tbc+f1ncb+f2tcb+f3nbc+f4ncb) * (f1tbc-f2tbc*2-f3tbc*2+f4tbc)
+        ccsd_compensated_add(denom * (f1tbc+f1ncb+f2tcb+f3nbc+f4ncb) * (f1tbc-f2tbc*2-f3tbc*2+f4tbc)
           - denom * (f1nbc+f1tcb+f2ncb+f3ncb) * (f1tbc*2-f2tbc-f3tbc+f4tbc*2)
-          + denom * 3 * (f1nbc*(f1nbc+f3ncb+f4tcb*2) +f2nbc*f2tcb+f3nbc*f4tbc);
+          + denom * 3 * (f1nbc*(f1nbc+f3ncb+f4tcb*2) +f2nbc*f2tcb+f3nbc*f4tbc),emp4i,correction4i);
 
-        emp4k += denom * (f1nbc+f1tcb+f2ncb+f3tbc+f4tcb) * (f1nbc-f2nbc*2-f3nbc*2+f4nbc)
+        ccsd_compensated_add(denom * (f1nbc+f1tcb+f2ncb+f3tbc+f4tcb) * (f1nbc-f2nbc*2-f3nbc*2+f4nbc)
           - denom * (f1tbc+f1ncb+f2tcb+f3tcb) * (f1nbc*2-f2nbc-f3nbc+f4nbc*2)
-          + denom * 3 * (f1tbc*(f1tbc+f3tcb+f4ncb*2) +f2tbc*f2ncb+f3tbc*f4nbc);
+          + denom * 3 * (f1tbc*(f1tbc+f3tcb+f4ncb*2) +f2tbc*f2ncb+f3tbc*f4nbc),emp4k,correction4k);
 
         const double t1v1b = t1v1[b];
         const double t1v2b = t1v2[b];
@@ -65,11 +72,11 @@ long ccsd_tengy_gpu(
         const double dintc1c = dintc1[c];
         const double dintc2c = dintc2[c];
 
-        emp5i += denom * t1v1b * dintx1c * (f1tbc+f2nbc+f4ncb-(f3tbc+f4nbc+f2ncb+f1nbc+f2tbc+f3ncb)*2
-            +(f3nbc+f4tbc+f1ncb)*4) + denom * t1v1b * dintc1c * (f1nbc+f4nbc+f1tcb -(f2nbc+f3nbc+f2tcb)*2);
+        ccsd_compensated_add(denom * t1v1b * dintx1c * (f1tbc+f2nbc+f4ncb-(f3tbc+f4nbc+f2ncb+f1nbc+f2tbc+f3ncb)*2
+            +(f3nbc+f4tbc+f1ncb)*4) + denom * t1v1b * dintc1c * (f1nbc+f4nbc+f1tcb -(f2nbc+f3nbc+f2tcb)*2),emp5i,correction5i);
 
-        emp5k += denom * t1v2b * dintx2c * (f1nbc+f2tbc+f4tcb -(f3nbc+f4tbc+f2tcb +f1tbc+f2nbc+f3tcb)*2
-            +(f3tbc+f4nbc+f1tcb)*4) + denom * t1v2b * dintc2c * (f1tbc+f4tbc+f1ncb -(f2tbc+f3tbc+f2ncb)*2);
+        ccsd_compensated_add(denom * t1v2b * dintx2c * (f1nbc+f2tbc+f4tcb -(f3nbc+f4tbc+f2tcb +f1tbc+f2nbc+f3tcb)*2
+            +(f3tbc+f4nbc+f1tcb)*4) + denom * t1v2b * dintc2c * (f1tbc+f4tbc+f1ncb -(f2tbc+f3tbc+f2ncb)*2),emp5k,correction5k);
       }
     }
     auto t1 = std::chrono::steady_clock::now();

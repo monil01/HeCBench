@@ -11,7 +11,7 @@ program = main
 source  = main.cpp
 obj     = main.o
 
-CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall -I../fft-cuda -I../include
+CFLAGS  := $(EXTRA_CFLAGS) -std=c++17 -Wall
 
 ifeq ($(DEBUG),yes)
   CFLAGS += -g
@@ -25,11 +25,19 @@ LDFLAGS =
 $(program): $(obj)
 	$(CC) $(CFLAGS) $(obj) -o $@ $(LDFLAGS)
 
-%.o: %.cpp
+%.o: %.cpp reference.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
+accuracy: accuracy.cpp main.cpp reference.h source_inverse.h
+	$(CC) $(CFLAGS) $< -o $@ $(LDFLAGS)
+
+check: accuracy
+	./accuracy --fixtures
+
 clean:
-	rm -rf $(program) $(obj)
+	rm -f $(program) $(obj) accuracy
 
 run: $(program)
 	$(LAUNCHER) ./$(program) 3 100
+
+.PHONY: run clean check

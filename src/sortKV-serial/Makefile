@@ -19,7 +19,7 @@ endif
 $(program): $(obj)
 	$(CXX) $(CFLAGS) $(obj) -o $@
 
-%.o: %.cpp
+%.o: %.cpp shuffle.h
 	$(CXX) $(CFLAGS) -c $< -o $@
 
 clean:

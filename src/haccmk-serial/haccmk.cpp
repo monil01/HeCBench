@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <chrono>
+#include <vector>
+#include <algorithm>
 
 template <typename T>
 void haccmk (
@@ -19,10 +21,17 @@ void haccmk (
     T*__restrict vy2,
     T*__restrict vz2 ) 
 {
+  const std::vector<T> initial_vx(vx2, vx2 + n);
+  const std::vector<T> initial_vy(vy2, vy2 + n);
+  const std::vector<T> initial_vz(vz2, vz2 + n);
   {
     float total_time = 0.f;
 
     for (int i = 0; i < repeat; i++) {
+      // Each timed launch starts from the caller's original velocities.
+      std::copy(initial_vx.begin(), initial_vx.end(), vx2);
+      std::copy(initial_vy.begin(), initial_vy.end(), vy2);
+      std::copy(initial_vz.begin(), initial_vz.end(), vz2);
 
       auto start = std::chrono::steady_clock::now();
 

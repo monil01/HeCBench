@@ -15,24 +15,26 @@ struct Item {
 };
 
 static bool read_graph(const std::string &path, int &source,
-                       std::vector<int> &starts, std::vector<Edge> &edges) {
+                       std::vector<int> &starts, std::vector<int> &counts,
+                       std::vector<Edge> &edges) {
   std::ifstream in(path);
   int nodes = 0, edge_count = 0;
   if (!(in >> nodes >> edge_count >> source) || nodes <= 0 || edge_count < 0 ||
       source < 0 || source >= nodes) return false;
-  starts.resize(nodes + 1);
+  starts.resize(nodes);
+  counts.resize(nodes);
   for (int i = 0; i < nodes; ++i) {
     int start = 0, count = 0;
-    if (!(in >> start >> count) || start < 0 || count < 0) return false;
+    if (!(in >> start >> count) || start < 0 || start > edge_count ||
+        count < 0 || count > edge_count - start) return false;
     starts[i] = start;
-    starts[i + 1] = start + count;
+    counts[i] = count;
   }
   edges.resize(edge_count);
   for (int i = 0; i < edge_count; ++i) {
     if (!(in >> edges[i].dst >> edges[i].weight) || edges[i].dst < 0 ||
         edges[i].dst >= nodes || edges[i].weight < 0) return false;
   }
-  if (starts[nodes] != edge_count) return false;
   return true;
 }
 
@@ -65,12 +67,13 @@ int main(int argc, char **argv) {
   }
   int source = 0;
   std::vector<int> starts;
+  std::vector<int> counts;
   std::vector<Edge> edges;
-  if (!read_graph(input, source, starts, edges)) {
+  if (!read_graph(input, source, starts, counts, edges)) {
     std::cerr << "Error: failed to read graph " << input << "\n";
     return 1;
   }
-  std::vector<int> distance(starts.size() - 1, INT_MAX);
+  std::vector<int> distance(starts.size(), INT_MAX);
   for (int iteration = 0; iteration < warmup + reps; ++iteration) {
     std::fill(distance.begin(), distance.end(), INT_MAX);
     distance[source] = 0;
@@ -79,7 +82,8 @@ int main(int argc, char **argv) {
     while (!pending.empty()) {
       Item current = pending.top(); pending.pop();
       if (current.distance != distance[current.node]) continue;
-      for (int i = starts[current.node]; i < starts[current.node + 1]; ++i) {
+      for (int i = starts[current.node];
+           i < starts[current.node] + counts[current.node]; ++i) {
         const Edge &edge = edges[i];
         if (current.distance <= INT_MAX - edge.weight &&
             current.distance + edge.weight < distance[edge.dst]) {

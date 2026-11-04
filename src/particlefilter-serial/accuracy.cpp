@@ -5,14 +5,10 @@
 #include <algorithm>
 #include <vector>
 static unsigned long long checked=0;
-static bool source_degeneracy=false;
-static unsigned long long matched_source_nans=0;
-static int first_zero_sum_frame=0;
+static unsigned long long probability_checks=0;
+static long double probability_max_error=0;
 static bool floats(const float *actual,const float *expected,int n,const char *phase) {
   for (int i=0;i<n;++i) {
-    if (source_degeneracy && std::isnan(actual[i]) && std::isnan(expected[i])) {
-      ++matched_source_nans;continue;
-    }
     if (!std::isfinite(actual[i]) || !std::isfinite(expected[i]) || memcmp(actual+i,expected+i,4)) {
       printf("FAIL %s index=%d actual=%a expected=%a\n",phase,i,actual[i],expected[i]);return false;
     }
@@ -80,10 +76,10 @@ static bool cdf_checks() {
   printf("PASS independent CDF first>=/plateau/ties/negative offsets/fallback and exact inverse distribution\n");
   return true;
 }
-static bool state_checks(int width,int height,int frames,int n,bool constant) {
+static bool state_checks(int width,int height,int frames,int n,bool constant,int intensity=228) {
   std::vector<int> seeds(n);for (int i=0;i<n;++i) seeds[i]=i+1;
   int source_seed=seeds[0];
-  std::vector<unsigned char> video(width*height*frames,228);
+  std::vector<unsigned char> video(width*height*frames,intensity);
   if (!constant) {
     videoSequence(video.data(),width,height,frames,seeds.data());
     auto expected_video=reference_video(width,height,frames,source_seed);
@@ -105,19 +101,30 @@ static bool state_checks(int width,int height,int frames,int n,bool constant) {
         !floats(likelihood.data(),r.likelihood.data(),n,"likelihood") || !floats(weights.data(),r.weights.data(),n,"raw weights") ||
         !floats(partial.data(),r.partial.data(),blocks,"tree reduction")) return false;
     sum_phase(partial.data(),n);
-    if (source_degeneracy && partial[0]==0.f && !first_zero_sum_frame) {
-      first_zero_sum_frame=frame;
-      printf("SOURCE LIMITATION first zero total weight at frame=%d\n",frame);
-    }
+    if (!(partial[0]>0) || !std::isfinite(partial[0])) return false;
     normalize_phase(weights.data(),partial.data(),cdf.data(),u.data(),seeds.data(),n);
     reference_normalize(r);
     if (!floats(partial.data(),r.partial.data(),blocks,"team sum") || !floats(weights.data(),r.weights.data(),n,"normalized weights") ||
         !floats(cdf.data(),r.cdf.data(),n,"ordered FP32 CDF") || !floats(u.data(),r.thresholds.data(),n,"Gaussian sampling thresholds") ||
         !integers(seeds.data(),r.seeds.data(),n,"resampling seeds")) return false;
+    // Independent real categorical law at the original fallback bound. The
+    // common prior 1/N and SCALE_FACTOR cancel algebraically in this law.
+    long double largest=r.likelihood[0],denominator=0;
+    for (float value:r.likelihood) largest=std::max(largest,(long double)value);
+    for (float value:r.likelihood) denominator+=expl((long double)value-largest);
+    long double mass=0;
+    for (int i=0;i<n;++i) {
+      long double expected=expl((long double)r.likelihood[i]-largest)/denominator;
+      long double error=fabsl((long double)weights[i]-expected);
+      probability_max_error=std::max(probability_max_error,error);++probability_checks;
+      if (!std::isfinite(weights[i]) || weights[i]<0 || error>1e-3L) return false;
+      mass+=weights[i];
+    }
+    if (fabsl(mass-1)>1e-3L) return false;
     resample_phase(x.data(),y.data(),cdf.data(),u.data(),px.data(),py.data(),n);
     reference_resample(r);
     if (!floats(px.data(),r.px.data(),n,"resampled X") || !floats(py.data(),r.py.data(),n,"resampled Y")) return false;
-    printf("%s source CPU/all-state frame=%d n=%d every index/seed/likelihood/tree/sum/normalized weight/CDF/u/resample exact\n",source_degeneracy?"SOURCE MATCH (NaN limitation)":"PASS",frame,n);fflush(stdout);
+    printf("PASS source CPU/all-state frame=%d n=%d every index/seed/likelihood/tree/sum/normalized weight/CDF/u/resample exact\n",frame,n);fflush(stdout);
   }
   if (!constant && width==128 && height==128 && frames==10 && n==400000) {
     float xe=0,ye=0;
@@ -132,19 +139,17 @@ int main(int argc,char **argv) {
   if (argc==2 && strcmp(argv[1],"--full")==0) {
     if (!state_checks(128,128,10,400000,false)) return 1;
   } else if (argc==2 && strcmp(argv[1],"--metadata-source-limitation")==0) {
-    // NOT a valid tracking accuracy pass: explicitly reproduce inherited
-    // all-zero-weight/NaN propagation without changing production precision.
-    source_degeneracy=true;
+    // Retain the prior diagnostic CLI as a strict finite regression. This now
+    // requires valid normalized probabilities and rejects every NaN.
     if (!state_checks(200,200,200,10000,false)) return 1;
-    if (!matched_source_nans) return 1;
-    printf("SOURCE LIMITATION reproduced: matched NaN states=%llu; invalid tracking metrics, NOT finite accuracy PASS\n",matched_source_nans);
-    return 0; // Source-equivalence diagnostic only, not finite accuracy success.
   } else {
     if (!rng_video_checks() || !cdf_checks()) return 1;
     for (int n:{1,2,BLOCK_SIZE-1,BLOCK_SIZE,BLOCK_SIZE+1,2*BLOCK_SIZE+3})
       if (!state_checks(17,19,4,n,true)) return 1;
     if (!state_checks(32,32,5,513,false)) return 1;
+    for (int intensity:{0,100,255}) for (int n:{1,2,255,256,257})
+      if (!state_checks(17,19,4,n,true,intensity)) return 1;
   }
-  printf("PASS independent particlefilter exact_checks=%llu\n",checked);
+  printf("PASS independent particlefilter exact_checks=%llu probability_checks=%llu max_probability_error=%.17Lg\n",checked,probability_checks,probability_max_error);
   return 0;
 }

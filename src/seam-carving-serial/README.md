@@ -26,9 +26,9 @@ with `make run`, then checks small distinct fixtures and the entire canonical
 Dijkstra's algorithm, direct RGB formulas, and greedy path enumeration,
 rather than a second invocation of the row dynamic program/pointer jumping.
 
-Source quirks deliberately retained: traceback compares previous-row M
-without edge costs; strict comparisons prefer center then left then right;
-approximate edge ties prefer left then center then right. Approximate pointer
+Traceback minimizes previous-row M plus the destination's incoming edge cost,
+matching the weighted dynamic program; strict comparisons prefer center then
+left then right. Approximate edge ties prefer left then center then right. Approximate pointer
 jumping follows the original launch hierarchy, which omits the final tail
 of some non-power-of-two heights (canonical 279: sums the first 256 edges
 of the 278-edge greedy path, while removing the full 279-row seam).
@@ -42,6 +42,14 @@ threads also compute unused costs from uninitialized outer-halo pixels;
 only the defined, consumed interior costs are reproduced. Undefined GPU
 behavior is not claimed equivalent. Kernel tiling and parallel reduction
 are replaced with deterministic scalar loops implementing their defined math.
+
+The primary approximate map predicate includes cache row zero, which fills
+rows at tile boundaries. Its original launch count misses only the final
+transition row when height is 1 modulo 7 (for example 8 or 15), rather than
+every seventh row. This scalar setup covers every transition row. A corrected
+private primary model uses ceil(height/7) tiles, skips unused outer-halo cost
+computations and the final unused map read, and defines height-one zero-edge
+scores. All defined greedy edges and the finite pointer hierarchy remain.
 
 No OpenMP sibling, nvcc, nvidia-smi, or live GPU is available in this
 environment. CUDA sources are read-only semantic references; no GPU clean

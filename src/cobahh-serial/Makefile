@@ -9,7 +9,7 @@ $(TARGET): main.cpp neuron_update_host.h
 	$(CXX) $(CXXFLAGS) main.cpp -o $@ $(LDFLAGS)
 
 run: $(TARGET)
-	./$(TARGET) 4096 2
+	./$(TARGET) 1000000 10
 
 clean:
 	rm -f $(TARGET) *.o

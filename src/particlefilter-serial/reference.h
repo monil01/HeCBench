@@ -2,6 +2,7 @@
 #define PARTICLEFILTER_INDEPENDENT_REFERENCE_H
 #include <vector>
 #include <cmath>
+#include <algorithm>
 
 // Independent signed-wrap oracle: wide product, quotient/remainder interpretation,
 // rather than production unsigned32 arithmetic. FP32 source math stays FP32.
@@ -93,8 +94,12 @@ static void reference_likelihood(ReferenceState &r,const unsigned char *video,in
       sum+=(256*pixel-41984)/50.0f;
     }
     r.likelihood[i]=sum/r.count-300.0f;
-    r.weights[i]=(1.0f/float(r.n))*expf(r.likelihood[i]);
   }
+  // Independently choose the largest completed log likelihood. Dividing out
+  // this common exponential factor leaves the declared categorical law intact.
+  float largest=*std::max_element(r.likelihood.begin(),r.likelihood.end());
+  for (int i=0;i<r.n;++i)
+    r.weights[i]=(1.0f/float(r.n))*expf(r.likelihood[i]-largest);
   for (int block=0;block<int(r.partial.size());++block)
     r.partial[block]=reference_reduce(r.weights,r.n,block*BLOCK_SIZE,1,BLOCK_SIZE);
 }
