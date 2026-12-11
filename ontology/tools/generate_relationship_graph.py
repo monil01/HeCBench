@@ -12,6 +12,7 @@ from pathlib import Path
 from study_report_metadata import context
 from generate_ontology_report import load_roofline_registry
 from current537_display_traits import DisplayTraits
+from julia_property_completion import CompletionLayer, LAYER
 
 ROOT=Path(__file__).resolve().parents[2]
 MODELS=['cuda_jl','ka','jacc']
@@ -52,6 +53,7 @@ def unique(values):
 
 def build(root,k,population=447,current537_display_review_sha256=None,metadata_lock_fd=None):
     traits=DisplayTraits(root,population,current537_display_review_sha256,metadata_lock_fd)
+    completion=CompletionLayer(root,population)
     study=root/f'ontology/studies/julia_abstractions_{population}'
     classfile=root/'2026-PASC-Hecbench-Julia-paper/research/revision_experiments/classes/normalized_records.json'
     classes={(r['benchmark'],r['model']):r for r in json.loads(classfile.read_text())} if classfile.exists() else {}
@@ -164,6 +166,27 @@ def build(root,k,population=447,current537_display_review_sha256=None,metadata_l
                 items.sort(key=lambda p:(-p[1]['score'],p[1]['target'] if p[1]['source']==nid else p[1]['source']))
                 keep.update(i for i,_ in items[:k])
             edges.extend(candidates[i] for i in sorted(keep))
+    # Enriched properties are exposed after scoring: historical descriptive edge
+    # weights keep their original source inputs and remain directly comparable.
+    if population==537:
+        for node in nodes:
+            bid=node['id']
+            domain_path=study/'domains'/(bid+'.json')
+            domain=completion.domain(json.loads(domain_path.read_text()),domain_path)
+            node['completed_scientific_properties']=domain.get('ontology_completion')
+            for model in MODELS:
+                path=study/'implementations'/bid/(model+'.json')
+                enriched=completion.implementation(json.loads(path.read_text()),path)
+                layer=enriched.get('ontology_completion')
+                if layer:
+                    node['models'][model]['ontology_completion']={
+                        'record_path':LAYER+'/implementations/'+bid+'/'+model+'.json',
+                        'recorded_property_count':layer['recorded_property_count'],
+                        'unknown_properties':layer['unknown_properties'],
+                        'normalized_properties':enriched['implementation_ontology_normalized'],
+                        'assessment':{key:entry['status'] for key,entry in layer['property_assessment'].items()},
+                        'interpretation':layer['assessment_complete_meaning']}
+        files.extend(completion.files)
     if classfile.exists():files.append(classfile)
     meta={'generated_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'assessed_names':len(nodes),'implementation_records':len(nodes)*3,'top_k_per_endpoint':k,
           'population_context':context(root,population),'source_sha256':hashlib.sha256(b''.join(p.read_bytes() for p in files)).hexdigest(),
@@ -175,6 +198,9 @@ def build(root,k,population=447,current537_display_review_sha256=None,metadata_l
     meta['roofline_linked_evidence_digest']=hashlib.sha256(json.dumps(roofline_meta.get('linked_evidence_sha256',{}),sort_keys=True).encode()).hexdigest()
     meta['roofline_interpretation']='Configuration-specific partial per-kernel geometric projections, never whole-workflow or causal labels; profile filters do not change descriptive edge weights.'
     if population==537:meta['current537_display_traits']=traits.summary()
+    if population==537:
+        meta['property_completion']=completion.summary()
+        meta['completion_scoring_scope']='Enriched properties are display-only; original descriptive graph scores are unchanged.'
     return {'meta':meta,'nodes':nodes,'edges':edges}
 
 
@@ -182,13 +208,14 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--root',type=Path,default=ROOT);parser.add_argument('--output',type=Path);parser.add_argument('--neighbors',type=int,default=5);parser.add_argument('--population',type=int,choices=[447,537],default=447)
     parser.add_argument('--current537-display-review-sha256',help='Explicit root-approved authority SHA; absent disables current537 display overlays.')
     parser.add_argument('--metadata-lock-fd',type=int,help='Borrowed canonical metadata EX-lock FD inherited via pass_fds; never downgraded, unlocked or closed.')
+    parser.add_argument('--index-output',type=Path,help='Stage the derived graph index outside the repository before adoption.')
     args=parser.parse_args()
     if not 1<=args.neighbors<=30:parser.error('--neighbors must be between 1 and 30')
     root=args.root.resolve();data=build(root,args.neighbors,args.population,args.current537_display_review_sha256,args.metadata_lock_fd);assets=Path(__file__).parent/'julia_graph'
     template=(assets/'template.html').read_text().replace('__TOP_K__',str(args.neighbors)).replace('__GRAPH_CSS__',(assets/'graph.css').read_text()).replace('__GRAPH_JS__',(assets/'graph.js').read_text()).replace('__GRAPH_DATA__',json.dumps(data,separators=(',',':')).replace('<','\\u003c'))
     template=template.replace('__STUDY_SUMMARY__',context(root,args.population)['summary']).replace('__STUDY_POPULATION__',str(args.population))
     out=args.output or root/'ontology/reports/relationship_graph.html';out.parent.mkdir(parents=True,exist_ok=True);out.write_text(template)
-    index=root/'ontology/relationships/julia_relationships.json';index.write_text(json.dumps(data,separators=(',',':'))+'\n')
+    index=args.index_output or root/'ontology/relationships/julia_relationships.json';index.parent.mkdir(parents=True,exist_ok=True);index.write_text(json.dumps(data,separators=(',',':'))+'\n')
     print(json.dumps({'output':str(out),'index':str(index),'nodes':len(data['nodes']),'edges':len(data['edges']),'bytes':out.stat().st_size,'edge_counts':data['meta']['edge_counts']}))
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 from study_report_metadata import context
 from current537_display_traits import DisplayTraits
+from julia_property_completion import CompletionLayer
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = {'cuda_jl': 'CUDA.jl', 'ka': 'KernelAbstractions', 'jacc': 'JACC'}
@@ -49,6 +50,9 @@ def flatten(obj, prefix='', out=None):
 
 # group, stable key, readable label, path in each row's scoped source object
 COLUMNS = [
+ ('Ontology evidence','ontology_recorded','Recorded implementation properties','record.ontology_completion.recorded_property_count'),
+ ('Ontology evidence','ontology_unknown','Unknown implementation properties','record.ontology_completion.unknown_properties'),
+ ('Ontology evidence','ontology_assessed','Property assessment complete','record.ontology_completion.assessment_complete'),
  ('Identity','id','Benchmark','id'), ('Identity','model','Implementation','model'),
  ('Identity','status','Outcome','record.status'),
  ('Scientific intent','family','Scientific family','domain.scientific_intent.primary_family'),
@@ -355,6 +359,7 @@ def load_roofline_registry(root, population):
 
 def build(root, population=447, current537_display_review_sha256=None,metadata_lock_fd=None):
     traits=DisplayTraits(root,population,current537_display_review_sha256,metadata_lock_fd)
+    completion=CompletionLayer(root,population)
     columns=COLUMNS
     if population==537:
         labels={'application':'Domain / application context (curated)','method':'Method / operator (curated)',
@@ -393,12 +398,12 @@ def build(root, population=447, current537_display_review_sha256=None,metadata_l
         for key,path in mapping.items():
             row[key] = get(b,path, None if key in scalars else [])
         data.append(row)
-    domains = {p.stem:json.loads(p.read_text()) for p in (study/'domains').glob('*.json')}
+    domains = {p.stem:completion.domain(json.loads(p.read_text()),p) for p in (study/'domains').glob('*.json')}
     inputs = sorted((study/'implementations').glob('*/*.json'))
     workflow_inputs=[]
     rows, counts = [], {m:{} for m in MODELS}
     for file in inputs:
-        rec = json.loads(file.read_text()); bid = rec['benchmark_id']; model = rec['implementation_model']
+        rec = completion.implementation(json.loads(file.read_text()),file); bid = rec['benchmark_id']; model = rec['implementation_model']
         workflow=study/'workflow_studies'/bid/(model+'.json')
         if workflow.exists():
             rec['additional_workflow_studies']=json.loads(workflow.read_text());workflow_inputs.append(workflow)
@@ -439,7 +444,8 @@ def build(root, population=447, current537_display_review_sha256=None,metadata_l
     payload={'rows':sorted(rows,key=lambda r:(r['id'],list(MODELS).index(r['model']) if r['model'] in MODELS else 3)),
              'base_properties':base_props,'columns':[{'group':g,'key':k,'label':l,'path':p} for g,k,l,p in columns],
              'study_path':str(study.relative_to(root)),'status_counts':counts,'assessed_names':len(domains),'class_source':str(normalized.relative_to(root)) if normalized.exists() else None,
-             'roofline_summary':roofline_summary, 'population_context':context(root,population),'source_files':len(inputs),'additional_workflow_source_files':len(workflow_inputs),'source_digest':hashlib.sha256(b''.join(p.read_bytes() for p in inputs+workflow_inputs+roofline_inputs)).hexdigest()}
+             'roofline_summary':roofline_summary, 'population_context':context(root,population),'source_files':len(inputs),'additional_workflow_source_files':len(workflow_inputs),'source_digest':hashlib.sha256(b''.join(p.read_bytes() for p in inputs+workflow_inputs+roofline_inputs+completion.files)).hexdigest()}
+    if population==537:payload['property_completion']=completion.summary()
     if population==537:payload['current537_display_traits']=traits.summary()
     payload['roofline_source_digest'] = hashlib.sha256(json.dumps(roofline_summary.get('linked_evidence_sha256',{}),sort_keys=True).encode()).hexdigest()
     meta={'total':len(data),'status':{'recorded':len(data)},'generated':datetime.datetime.now(datetime.timezone.utc).isoformat()}
