@@ -5,6 +5,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import re
 from collections import Counter
 from functools import lru_cache
@@ -49,6 +50,86 @@ def get(d,path,default=None):
 
 def unique(values):
     return sorted({str(v) for v in values if v is not None})
+
+
+def _cat(v):
+    """Single-token tag for a categorical / enum / list field (joined when a list)."""
+    if v is None: return None
+    if isinstance(v,(list,tuple)):
+        parts=sorted({str(x).strip() for x in v if x is not None and str(x).strip()})
+        return '|'.join(parts) if parts else None
+    s=str(v).strip()
+    if not s or s.lower() in ('unknown','unrecorded','not_recorded','null','none'): return None
+    return s
+
+
+def cosine_tokens(node):
+    """All-property token bag for the cosine view; namespaces avoid cross-field collisions."""
+    tok=set()
+    fam=node.get('family')
+    if fam and fam not in ('unknown','unclassified'): tok.add('sci:family='+fam)
+    for field,prefix in [('task','sci:task'),('method','sci:method'),('application','sci:app'),('accuracy','sci:acc'),('size','sci:size')]:
+        for t in tokens(node.get(field)): tok.add(prefix+':'+t)
+    for model in MODELS:
+        m=node['models'][model]
+        for field,prefix in [('class','impl:class'),('api','impl:api'),('storage','impl:storage'),('compute','impl:compute'),('library','impl:library'),('host','impl:host'),('timing_scope','impl:timing'),('resources','impl:res'),('layout','impl:layout_cat')]:
+            v=_cat(m.get(field))
+            if v is not None: tok.add(prefix+'='+v)
+        for field,prefix in [('algorithm','impl:algo'),('layout','impl:layout'),('mapping','impl:map')]:
+            for t in tokens(m.get(field)): tok.add(prefix+':'+t)
+        for code in m.get('failure_codes') or []:
+            tok.add('ver:fail='+str(code))
+        for kind in m.get('agreement') or []:
+            tok.add('ver:agree='+str(kind))
+        if m.get('status'):
+            tok.add('ver:status='+str(m['status']))
+    return tok
+
+
+def cosine_edges(nodes,k):
+    """All-property TF-IDF-weighted cosine over binary token indicators, retain top-k per endpoint, min-max rescaled to [0,1]."""
+    bags=[cosine_tokens(n) for n in nodes]
+    N=len(nodes)
+    df=Counter()
+    for b in bags: df.update(b)
+    idf={t:math.log((N+1)/(df[t]+1))+1.0 for t in df}
+    norms=[math.sqrt(sum(idf[t]*idf[t] for t in b)) or 1.0 for b in bags]
+    candidates=[]
+    for i,a in enumerate(nodes):
+        ba,na=bags[i],norms[i]
+        if not ba: continue
+        for j in range(i+1,N):
+            b,bb=nodes[j],bags[j]
+            if not bb: continue
+            common=ba&bb
+            if not common: continue
+            weighted=[(t,idf[t]*idf[t]) for t in common]
+            numer=sum(w for _,w in weighted)
+            score=numer/(na*norms[j])
+            if score<=0: continue
+            by_field={}
+            for t,w in weighted: by_field.setdefault(t.split(':',1)[0],[]).append((t,w))
+            evidence=[]
+            for field,items in sorted(by_field.items(),key=lambda kv:-sum(w for _,w in kv[1])):
+                items.sort(key=lambda p:-p[1])
+                contribution=sum(w for _,w in items)/(na*norms[j])
+                evidence.append({'property':'all_property_cosine.'+field,'shared':[t for t,_ in items[:8]],'weight':round(contribution/score if score else 0,3),'contribution':round(contribution,6),'comparison':'TF-IDF-weighted binary cosine; token namespace shown after the colon'})
+            candidates.append({'source':a['id'],'target':b['id'],'view':'all_cosine','model':'shared','score':round(score,6),'raw_cosine':round(score,6),'evidence':evidence})
+    # Top-k per endpoint
+    neighbors={n['id']:[] for n in nodes}
+    for idx,e in enumerate(candidates):
+        neighbors[e['source']].append((idx,e)); neighbors[e['target']].append((idx,e))
+    keep=set()
+    for nid,items in neighbors.items():
+        items.sort(key=lambda p:(-p[1]['score'],p[1]['target'] if p[1]['source']==nid else p[1]['source']))
+        keep.update(i for i,_ in items[:k])
+    retained=[candidates[i] for i in sorted(keep)]
+    # Min-max rescale retained scores to [0,1] for display parity with the Jaccard views.
+    if retained:
+        hi=max(e['raw_cosine'] for e in retained); lo=min(e['raw_cosine'] for e in retained); span=hi-lo or 1.0
+        for e in retained:
+            e['score']=round((e['raw_cosine']-lo)/span,6)
+    return retained
 
 
 def build(root,k,population=447,current537_display_review_sha256=None,metadata_lock_fd=None):
@@ -166,6 +247,11 @@ def build(root,k,population=447,current537_display_review_sha256=None,metadata_l
                 items.sort(key=lambda p:(-p[1]['score'],p[1]['target'] if p[1]['source']==nid else p[1]['source']))
                 keep.update(i for i,_ in items[:k])
             edges.extend(candidates[i] for i in sorted(keep))
+    # All-property cosine view: TF-IDF weighted cosine over binary token indicators.
+    # Pulls tokens from scientific intent plus every implementation and verification
+    # field across the three Julia models. Retained scores are min-max rescaled to
+    # [0,1] for display parity with the Jaccard views; raw cosine stays on each edge.
+    edges.extend(cosine_edges(nodes,k))
     # Enriched properties are exposed after scoring: historical descriptive edge
     # weights keep their original source inputs and remain directly comparable.
     if population==537:
