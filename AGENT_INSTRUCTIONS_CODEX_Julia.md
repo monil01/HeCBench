@@ -702,7 +702,7 @@ Map observations to the manuscript's actual questions: RQ1 fidelity and scientif
 
 The six review actions are complete: the 447-name study is primary; performance is stratified by reviewed implementation classes and available timing/size evidence; RQ5 has a capability/selection matrix; new timing, acceptance-gate and opposite-order translation controls are preserved separately; a public reproducibility release accompanies the compact paper repository; and the manuscript is organized around quantitative RQ answers and scientific cases.
 
-Resume through `2026-PASC-Hecbench-Julia-paper/research/checkpoints/LATEST.json`, `.porting-state/portable_julia/active_work_447.json`, and `src/_portable_study/paper_revision_20261019.md`. Public artifact: https://github.com/monil01/HeCBench-Julia-PASC-artifact/releases/tag/v1.0.0 . Research remains ignored in the paper/Overleaf repository; compact records, source snapshots and selected captures are release assets in the separate artifact repository. Do not move large raw captures into Overleaf or claim omitted historical captures were reproduced from hashes.
+Resume through `2026-PASC-Hecbench-Julia-paper/research/checkpoints/LATEST.json`, `.porting-state/portable_julia/active_work_447.json`, and `src/_portable_study/paper_revision_20261019.md`. Public artifact: <ANONYMIZED_ARTIFACT_URL> . Research remains ignored in the paper/Overleaf repository; compact records, source snapshots and selected captures are release assets in the separate artifact repository. Do not move large raw captures into Overleaf or claim omitted historical captures were reproduced from hashes.
 
 The unchanged primary corpus has 447 names: 436 qualified numerical contracts, two property contracts, five execution-only cases and four native hardware barriers. The performance inclusion remains 377 names / 428 primary configurations. The new timing control uses four counterbalanced independent blocks per model, five checked trials each, discarding only the first time and averaging the last four: 80 completed model processes / 400 checked trials / 320 retained timings. One additional five-trial setup process is preserved and excluded from that completed design. New observations never replace the original cohort series.
 
@@ -2197,7 +2197,7 @@ classified.
   split. Add new Julia ports on top; leave existing ones alone unless the user
   explicitly re-scopes them to you.
 * Do not rewrite git history on this branch. The 186 commits already
-  on `monil/refactor_coverage` carry the `Co-Authored-By: Claude`
+  on `anonymous/refactor_coverage` carry the `Co-Authored-By: Claude`
   provenance that §7's per-driver tables key on — rewriting them would
   break the paper's data.
 * In single-agent mode, do not open a second port while a previous port is

@@ -1089,7 +1089,7 @@ classified.
   split. Add new Julia ports on top; leave existing ones alone unless the user
   explicitly re-scopes them to you.
 * Do not rewrite git history on this branch. The 186 commits already
-  on `monil/refactor_coverage` carry the `Co-Authored-By: Claude`
+  on `anonymous/refactor_coverage` carry the `Co-Authored-By: Claude`
   provenance that §7's per-driver tables key on — rewriting them would
   break the paper's data.
 * In single-agent mode, do not open a second port while a previous port is
