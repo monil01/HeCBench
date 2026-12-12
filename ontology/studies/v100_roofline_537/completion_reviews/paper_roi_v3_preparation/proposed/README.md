@@ -73,6 +73,6 @@ Use the exact source revision and a primary configuration listed in the result s
 
 ## Restart and interpretation
 
-Start with the source repository's `AGENT_INSTRUCTIONS_CODEX_Julia.md`, then its linked `JULIA_CORRECTNESS_CHECK.md` and `paper_writing.md`, followed by `research/checkpoints/LATEST.json`. Preserve separate source and paper Git histories.
+Start with the source repository's `agent_instruction/AGENT_INSTRUCTIONS_CODEX_Julia.md`, then its linked `agent_instruction/JULIA_CORRECTNESS_CHECK.md` and `agent_instruction/paper_writing.md`, followed by `research/checkpoints/LATEST.json`. Preserve separate source and paper Git histories.
 
 The cohort is feasibility-selected, not random. Native/Julia algorithms, layouts, allocation policies, arithmetic and timing scopes sometimes differ and are disclosed. CUDA-only results do not establish cross-vendor portability. Four retained samples do not establish a universal performance ranking, and partial token proxies cannot rank total translation cost.

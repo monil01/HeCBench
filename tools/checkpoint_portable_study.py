@@ -149,7 +149,7 @@ if args.roofline_active:
 payload = {
     'created_at': now.isoformat(), 'status': status, 'heads': heads,
     'instruction_hashes': {n: hashlib.sha256((root/n).read_bytes()).hexdigest()
-                           for n in ['AGENT_INSTRUCTIONS_CODEX_Julia.md', 'JULIA_CORRECTNESS_CHECK.md', 'paper_writing.md']},
+                           for n in ['agent_instruction/AGENT_INSTRUCTIONS_CODEX_Julia.md', 'agent_instruction/JULIA_CORRECTNESS_CHECK.md', 'agent_instruction/paper_writing.md']},
     'cohort': str(cohort_path.relative_to(root)), 'target_benchmarks': target,
     'frozen_baseline': str((local/f'baseline_{target}.json').relative_to(root)),
     'verified_matched_benchmarks': pairs, 'verified_portable_versions': versions,

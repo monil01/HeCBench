@@ -1,4 +1,37 @@
-# Julia Correctness Check
+# PASC27 Julia translation paper — writing instructions
+
+## Ontology assessment checkpoint — 25 October 2026
+
+The additive live ontology layer is
+`ontology/studies/julia_abstractions_537/property_completion_v1/`.
+It assesses all **537 names × 3 Julia variants = 1,611 implementation records**
+and links **1,815 configurations**. It recovers **4,446 previously hidden
+property values** from explicit annotation aliases and SHA-matched saved trial
+metadata. All **3,349 checked source references** and **1,815 result bindings**
+match their recorded hashes. Original domains, implementation records, numerical
+verdicts, five-run means, profiler ledgers and frozen 300/447 studies are inputs,
+not rewritten conclusions.
+
+This is complete property *assessment*, not complete measured knowledge:
+25,772 field assessments have recorded values, 14,482 remain unrecorded,
+6 retain an explicit unknown value, and 15 are explicitly not applicable
+(no numerical artifact in execution-only configurations). Inspect `remaining_unknowns.json` and the
+per-property evidence paths; do not convert these gaps into zeros, absent
+features, unsupported abstractions or whole-application verification. Source
+membership review for profiled kernels remains a separate denominator from this
+implementation-property assessment. Julia/package defaults do not establish
+per-run observations or a Julia-release comparison. Historical token/attempt
+unknowns remain unknown; current annotation effort is recorded as shared work.
+
+Regenerate the layer with `python3 tools/complete_julia_ontology.py` after changing
+its input reviews, then regenerate both HTML views with `--population 537`.
+Consumers withhold stale parent/configuration bindings. The explorer exposes
+normalized values and field-level unknown filters; the graph inspector includes
+the completed properties while keeping original descriptive edge weights.
+Compact paper metadata is `data/julia_ontology_completion_20261025.json` in
+`2026-PASC-Hecbench-Julia-paper`. Resume from the layer's `checkpoint.json` and
+`.porting-state/portable_julia/active_work_537.json`; the earlier profiling queues
+and calibration-admission holds remain separate and are not cleared by this task.
 
 ## Latest continuation checkpoint — 2026-10-22 16:17 UTC
 
@@ -770,11 +803,11 @@ A uniformly missing machine-readable timing label can be reviewed without rerunn
 Bind every capability conclusion to the actual operation, compiler/toolkit, loaded library, generated target and device. A build rejection in one installed toolchain does not establish a universal hardware requirement: check another available toolchain when source/API evidence suggests a changed implementation. Preserve contrary successful probes and retract overgeneralized classifications explicitly. Capability execution alone is not full operator verification or a five-trial measurement. Explicit software storage/rounding that preserves every required low-precision intermediate is a semantic implementation choice; disclose it and generated arithmetic rather than silently replacing the contract with FP32, or inferring hardware instructions from a dtype name. Update per-model ontology and paper conclusions when new version-specific evidence changes a boundary.
 
 
-### Native compile compatibility and publication checks
+### Honest page budgets and repair subtypes
 
-A source patch that only disambiguates an exact zero constructor is a compile-compatibility intervention, not evidence of wrong scientific mathematics. Preserve the original rejection and patch, classify changed-native results conservatively as conditional, and record the intervention subtype separately from mathematical or synchronization repairs. Retain all five numerical comparisons under the same inputs and tolerances.
+Before a paper checkpoint, flush body floats before the bibliography and inspect the rendered PDF. PASC's ten-page body limit includes every figure, table and appendix, including any float otherwise deferred beyond the references. Record body and reference page counts separately. Keep ACM fonts and margins; transfer supporting analyses to the clearly labeled working technical companion. This companion has no implied conference supplement or archival status.
 
-A manuscript verification checkpoint includes actual body-page accounting: all figures/tables/appendices count even if LaTeX places them after references. Flush body floats before the bibliography, inspect the PDF and record body versus reference pages. Preserve detailed checks in the working companion without describing it as an approved PASC supplement.
+In failure tables and case studies distinguish native compile-only compatibility changes, synchronization/allocation corrections and mathematical/scientific repairs. A build rejection is not a numerical defect. Exact-zero overload disambiguation can be semantically neutral yet remains a disclosed changed-native intervention in the conservative conditional stratum; do not pool it silently with untouched CUDA or claim all conditional cases have faulty scientific formulas.
 
 
 
@@ -925,310 +958,560 @@ Keep RQ1–RQ5 but orient them to (1) scientific-family coverage and fidelity; (
 
 `2026-PASC-Hecbench-Julia-paper/research/` is **local-only and ignored**. Keep data, scripts, observations, and joint checkpoints there for session restart; do not force-add them to the paper remote. Only LaTeX, references, snippets, final publication figures, generated LaTeX summaries, and manuscript documentation belong in Overleaf sync. Local research is not a published archive. Export a small checkpoint pointer/summary to the source repository without raw artifacts. Checkpoints record both repository HEADs, all300 status/model counts, ownership, versioned ontology/taxonomy schema, source and paper progress, running jobs, and exact next actions. Historical complete100 checkpoints do not stop this expansion. Census completion means all300 names and all900 implementation slots have a reviewed outcome, not300 passing pairs. An unavailable outcome requires evidence plus explicit `terminal_adjudication: true` and `repair_or_limitation_review_completed: true`; a repairable reference backlog or unfinished attempt cannot be marked terminal to close the study. Report unavailable and scientifically qualified strata separately. `checkpoint_portable_study.py --complete` enforces reviewed outcomes and a refreshed numerical audit; do not invoke it while work remains.
 
-Correctness priority: report each model's strengthened evidence separately from its historical PASS. Explicitly audit scientific boundary conditions, units/scaling, precision/contraction, reduction ordering, iterative convergence, RNG contracts, and complete output coverage when applicable. No accuracy claim transfers automatically from CUDA.jl to KA/JACC or from one dtype/size to another.
+Writing priority: reorganize the scientific narrative now, retaining valid pilot results as an explicitly labeled interim cohort. Add family-by-model coverage and failure panels, implementation-specific ontology comparison examples, and a domain-facing contribution statement. Update every claimed count from audited data; write pending300 analyses as questions/protocol rather than completed results.
 
 ---
 
 
-Status date: 2026-10-16
+## 1. Entry point, destination, and authority
 
-## Restart links
+The canonical restart entry is
+[AGENT_INSTRUCTIONS_CODEX_Julia.md](AGENT_INSTRUCTIONS_CODEX_Julia.md).
+Read it together with [JULIA_CORRECTNESS_CHECK.md](JULIA_CORRECTNESS_CHECK.md)
+and this file, then follow the
+[latest combined checkpoint](2026-PASC-Hecbench-Julia-paper/research/checkpoints/LATEST.json).
+This is the paper-writing companion, including when the user refers to
+"paper writing.md". The exact filename is `paper_writing.md`.
 
-Start with [AGENT_INSTRUCTIONS_CODEX_Julia.md](AGENT_INSTRUCTIONS_CODEX_Julia.md),
-then read this file and [paper_writing.md](paper_writing.md). Follow the
-[combined checkpoint pointer](2026-PASC-Hecbench-Julia-paper/research/checkpoints/LATEST.json)
-to resume both the current translation/verification task and its pending paper
-observation/analysis. Database counts below describe recorded results, not a
-new verification run performed by this documentation update.
+Use **`2026-PASC-Hecbench-Julia-paper/`** as the manuscript destination.
+Ignore its existing draft's narrative and results when designing the new
+paper; do not inherit claims without evidence. Preserve existing files until
+an explicit, documented replacement is implemented. Keep each section in a
+separate `.tex` file. The old `Hecbench-agent-paper/` is not this paper's
+active destination. The active ACM manuscript is now `2026-PASC-Hecbench-Julia-paper/main.tex`.
+Its separate section files, illustrative code comparison, and methodology
+diagram are present. The generated census and newest checkpoint identify current KA/JACC results; older pilot-only passages are explicitly labeled interim evidence.
 
-## Scope
+Authoritative division of responsibility:
 
-This file summarizes the numerical correctness sweep and subsequent corrections for Julia
-(`CUDA.jl`) ports in HeCBench.
+- Agent instructions §§13–14: source layout, translation order, operational
+  records, verification/timing/token rules, and combined checkpoint contract.
+- JULIA_CORRECTNESS_CHECK.md: numerical status and strength, conditional
+  results, coverage gaps, and current verification/reporting instructions.
+- This file: research questions, manuscript structure, observations/claims,
+  ontology analysis, research limitations, and writing/checkpoint cadence.
+- Raw records and source revisions: evidence for all empirical statements.
+  Resolve disagreements with documents by inspecting evidence and recording
+  the correction; never silently change a result to match a draft sentence.
 
-Input set:
-- `441` Julia ports with existing `ok` status in `.porting-state/coverage.db`
-- CUDA was treated as the reference model
-- Results were written by `tools/verify_numeric.py`
+## 2. Venue and section files
 
-Tracking artifacts:
-- `.porting-state/numeric_accuracy.db`
-- `.porting-state/numeric_accuracy/reports/counts.txt`
-- `.porting-state/numeric_accuracy/reports/mismatches.txt`
-- `.porting-state/numeric_accuracy/reports/unverified.txt`
-- `.porting-state/numeric_accuracy/reports/not_run.txt`
-- `.porting-state/logs/numeric_accuracy_summary_2026-09-24.md`
+Target PASC27. The official guidelines checked on 2026-10-16 specify ACM
+`sigconf`, a first-stage limit of 10 pages including figures/tables/appendices
+but excluding references, and full-paper submission on 2026-12-12 (AoE).
+Verify current rules before formatting/submission:
+https://pasc-conference.org/pasc27/submission/guidelines-for-papers/
 
-## Results
+Use a root `main.tex` with `\input{sections/...}` and one section per file:
 
 ```text
-pass|native_pass_trusted|259
-pass|numeric_stdout|41
-mismatch|numeric_stdout|72
-unverified|no_numeric_data|56
-not_run|reference_fail|1
-not_run|run_status|11
-not_run|timeout|1
+2026-PASC-Hecbench-Julia-paper/
+  main.tex
+  references.bib
+  sections/
+    00_abstract.tex
+    01_introduction.tex
+    02_background_related_work.tex
+    03_agent_translation_workflow.tex
+    04_benchmarks_ontology_methodology.tex
+    05_translation_cost_failures.tex
+    06_performance_roofline.tex
+    07_abstraction_selection.tex
+    08_limitations_reproducibility.tex
+    09_conclusion.tex
+  generated/
+  figures/
+  research/
+    protocol.md
+    claims.jsonl
+    observations/<bench>.md
+    snapshots/
+    analysis/
+    checkpoints/
+      checkpoint_<UTC timestamp>.md
+      LATEST.json
 ```
 
-Summary:
-- `300 / 441` passed either benchmark-native correctness checks or numeric
-  stdout comparison.
-- `72 / 441` reported mismatches and require investigation.
-- `56 / 441` did not expose comparable numeric data and need benchmark-specific
-  metadata, checksums, or artifact comparisons.
-- `13 / 441` did not complete a CUDA/Julia numerical comparison during the
-  sweep.
+The active root `main.tex` uses `\documentclass[sigconf]{acmart}` and inputs
+the separate section files above. Existing IEEEtran drafts are preserved as
+legacy material. Author/publication metadata and empirical results remain
+placeholders; inspect the latest checkpoint for actual build status. Keep generated table
+fragments in `generated/` and their generating code under `research/analysis/`
+or shared `tools/`; figures must link to the same analysis snapshot.
 
-## Verification strength of the 300 passing CUDA.jl records
+## 3. Research questions, experiments, and answers
 
-All 300 have a passing record in the numerical verification database under
-their recorded conditions: 259 trust native verifiers and 41 compare numerical
-stdout summaries. These checks do not establish identical-input, element-wise
-CUDA equivalence for all 300. Native verifier strength varies, summaries may
-omit outputs, and `atan2` has a conditional pass requiring CUDA `--fmad=false`
-(see below). Thus the baseline is 299 other passing records plus one explicitly
-conditional record, not 300 unconditional raw-output comparisons.
+Organize the paper around the following stable IDs, **RQ1–RQ5**. Introduce them
+in the introduction, map the experimental methods to them, and organize results
+and discussion around explicit answers. A result section must state the question,
+experiment/design, evidence, answer, and limitation. Do not organize results as
+a chronological translation diary or claim an answer before its evidence exists.
 
-## Interpretation
+### RQ1 — Translation feasibility and numerical correctness
 
-`pass|native_pass_trusted` means CUDA and Julia both emitted benchmark-native
-`PASS` verdicts and neither emitted `FAIL`.
+**Question:** To what extent can the agent produce faithful CUDA.jl, KA, and
+JACC implementations, and how is numerical correctness confirmed?
 
-`pass|numeric_stdout` means comparable non-timing numeric stdout values matched
-within the verifier tolerance.
+**E1 — Translation and correctness evaluation:** For the frozen benchmark set,
+record each variant's outcome, required/unsupported features, reference build
+conditions, and evidence from native checks, numerical summaries, or direct
+array/artifact comparisons. Verify new variants against both native CUDA and
+CUDA.jl using matched input values, precision, and documented acceptance rules.
+Report the weaker evidence levels and conditional cases explicitly.
 
-`mismatch|numeric_stdout` means comparable numeric stdout was found but CUDA and
-Julia values differed beyond tolerance.
+**Answer artifacts:** Per-benchmark correctness/evidence table; success,
+conditional-success, failure, unverified, and unsupported counts by abstraction
+and ontology feature; representative numerical-failure/repair cases. Include
+all selected benchmarks in outcome denominators. Preserve the selection bias
+and historical CUDA.jl evidence limitations.
 
-`not_run|reference_fail` means the CUDA reference emitted a native `FAIL`
-verdict, so the Julia result cannot be compared against a passing CUDA
-reference.
+### RQ2 — Translation effort and compiler-in-the-loop failures
 
-`unverified|no_numeric_data` means the benchmark ran but did not expose
-comparable non-timing numeric output. These ports need benchmark-specific
-numeric metadata or artifact comparison before numerical equivalence can be
-claimed.
+**Question:** How many compiler-in-the-loop attempts and tokens are required
+per benchmark/version, and which failure mechanisms account for that effort?
 
-`not_run|run_status` and `not_run|timeout` mean the numerical sweep could not
-complete the CUDA/Julia pair for that benchmark.
+**E2 — Translation-process analysis:** Record candidate attempts, actual
+compiler/build/JIT checks, compiler-feedback repairs, runtime/numerical repairs,
+attempt to first compile and first verified success, tokens, elapsed effort,
+and human interventions. Join attempt histories with the fixed error taxonomy
+and ontology features. Include failed and unsupported attempts and their costs.
 
-## Correction: atan2 (2026-10-16)
+**Answer artifacts:** Per-benchmark attempt/token table; first-attempt compile
+and verified-success rates; effort distributions and taxonomy breakdowns by
+abstraction and workload features. Keep exact/estimated/partial/unknown data
+separate. Production KA-then-JACC costs are incremental and order-dependent;
+historical CUDA.jl costs cannot automatically serve as a controlled comparison.
 
-Fixed the Julia CPU-reference argument order for float32, int32, and int16
-outputs to match the GPU launches and CUDA reference. Native verification now
-checks all three output types and propagates failure through the process exit
-status. The prior float-only threshold of 10 has been tightened to 1e-3;
-integer RMSE must be zero.
+### RQ3 — Execution performance across the four implementations
 
-Verification used Tesla V100 (sm_70), the local CUDA 12.0 toolkit, and canonical
-CUDA arguments `10000000 100`. With CUDA `EXTRA_CFLAGS=--fmad=false`, both
-implementations printed zero RMSE for all three output types; the numerical
-verifier reported `PASS numeric_stdout` with zero absolute/relative difference,
-and coverage reported `MATCH`. Numerical comparison tolerances were unchanged.
-This compares the printed RMSE summaries rather than raw output arrays.
+**Question:** How does execution performance differ between native CUDA,
+CUDA.jl, KA, and JACC across benchmarks and problem sizes?
 
-The default CUDA build with FMA enabled reported int32 RMSE 1.177096 and int16
-RMSE 0.000548 while Julia reported zero. The passing record therefore applies
-to the controlled build with contraction disabled. Reproducing this record
-requires that build flag; default-build summary matching remains unresolved.
-The original input generators still differ between CUDA and Julia.
+**E3 — Matched runtime experiments:** Run each benchmark/model/configuration
+five times under `five_trials_last_four_v1`; check correctness on all five,
+exclude trial 1's time, and average trials 2–5. Match hardware, inputs,
+precision, arithmetic/build conditions, and timed regions. Keep compile/JIT
+and startup costs separate from execution time. Retain individual timings.
 
-Evidence, build commands, correction token accounting, and the local checkpoint
-are under `.porting-state/numeric_accuracy/fixes/atan2/`. Original translation
-usage and attribution are preserved.
+**Answer artifacts:** Four-model timing table, native-relative speedups,
+Julia-to-Julia comparisons, size-scaling plots, and matched-set summaries with
+sample counts and missing/unsupported/conditional outcomes. Claims of small
+performance differences require adequate variability evidence.
 
-## Next Work
+### RQ4 — Ontology-linked explanations of performance
 
-1. Investigate the `72` mismatch rows first.
-2. Add `numeric_check:` metadata or deterministic checksums for the `56`
-   unverified rows.
-3. Repair or retest the `13` not-run/reference-blocked rows.
-4. Rerun `tools/verify_numeric.py` after each fix and update the local summary.
+**Question:** Which workload characteristics and measured implementation
+mechanisms explain where abstractions differ in performance?
+
+**E4 — Ontology-stratified profiling and mechanism experiments:** Freeze/review
+motif, memory-access, synchronization, precision, and required-feature labels
+before examining rankings. Compare E3 runtime ratios within these categories
+and profile representative implementations for work/traffic, roofline position,
+launches, synchronization, locality, and resource use. Investigate paired
+within-benchmark differences and test proposed mechanisms with controlled
+changes where feasible, preserving correctness and recording extra effort.
+
+**Answer artifacts:** Motif/access/synchronization-stratified runtime plots,
+paired roofline panels where appropriate, feature/performance associations,
+and source-to-execution case studies. Use suitable bandwidth/latency/operation
+metrics for non-floating-point workloads. Distinguish inferred labels,
+measured counters, correlations, and experimentally supported mechanisms;
+account for hardware/size/precision and related benchmark families. Runtime-
+derived roofline efficiency is not independent evidence of a runtime cause.
+
+### RQ5 — Choosing an abstraction for a use case
+
+**Question:** Given a workload's required features and its correctness,
+performance, and translation-effort constraints, which abstraction should a
+user target, and where is the evidence insufficient to recommend one?
+
+**E5 — Decision synthesis and validation:** Combine E1–E4 into explicit
+constraint-based choices and cost/performance trade-offs. State application
+requirements and any decision thresholds before evaluating the choices.
+Report ties, trade-offs, unsupported cases, and uncertainty; avoid inventing
+one universal winner. Test any proposed predictive selection rule on reserved
+benchmark families or applications, with selection/training separated from
+evaluation. Without such validation, label the matrix as descriptive guidance
+for the observed population rather than an independently validated predictor.
+
+**Answer artifacts:** Evidence-backed use-case/abstraction decision matrix,
+trade-off plots, examples/counterexamples, and validation results where available.
+E5 is synthesis unless a separate validation experiment is actually executed;
+do not imply another experiment occurred merely because the table was written.
+
+### 3.1 Manuscript organization and evidence traceability
+
+- Introduction: motivation, contributions, and exact RQ1–RQ5 wording.
+- Background: Julia abstractions and relevant work needed to interpret RQs.
+- Agent workflow and methodology: agent definition, frozen population, ontology,
+  experimental designs E1–E5, controls, and evidence/accounting definitions.
+- `sections/05_translation_cost_failures.tex`: explicit RQ1 correctness/coverage
+  and RQ2 effort/failure results in named subsections.
+- `sections/06_performance_roofline.tex`: explicit RQ3 four-model performance
+  and RQ4 ontology/mechanism results in named subsections.
+- `sections/07_abstraction_selection.tex`: RQ5 synthesis and validation status.
+- Limitations: scope, selection, numerical strength, historical missing costs,
+  translation order, timing uncertainty, and hardware-generalization limits.
+- Conclusion: a concise evidence-backed answer to each RQ, with no new claims.
+
+Use the separate TeX files specified in §2. Map each experiment to its source
+population/configurations, independent comparison unit, metrics, controls,
+evidence snapshot, analysis command, output table/figure, and relevant RQ IDs
+in research/protocol.md. Observations, claims, snapshots, and checkpoints must
+include `rq_ids` and `experiment_ids`; each empirical manuscript claim must link
+to its analysis snapshot and question. Multiple RQs may share one result bundle;
+this does not multiply the number of experiments or independent samples.
+
+Maintain an RQ answer matrix in research/protocol.md with columns for RQ,
+experiment, available evidence, missing analysis, manuscript location, answer
+status, and limitations. Status is `pending`, `partial`, or `answered` according
+to evidence, independently of translation progress. Keep unresolved questions
+visible; do not force a definite recommendation from missing or weak data.
+
+### 3.2 Agent description and writing cadence
+
+Describe the actual agent: model/version, reasoning configuration when exposed,
+instruction and prompt revisions, source inputs and their order, tools,
+package/backend versions, attempt/repair policy, stop conditions, time/token
+budgets, and human interventions. Define what constitutes an iteration and a
+failure event. Describe observed behavior rather than an idealized workflow.
+Record operational changes as protocol versions, retaining which runs used each.
+
+Write methods and background while translation proceeds. Write results only
+from evidence, and revise the abstract/conclusion after the main results are
+stable. Leave explicit TODOs instead of invented measurements or citations.
+
+## 4. Source layout and experimental population
+
+Use one parent per Julia benchmark:
+
+```text
+src/<bench>-julia/
+  <bench>-julia-cuda.jl/  # model: julia
+  <bench>-julia-KA/       # model: julia-ka
+  <bench>-julia-JACC/     # model: julia-jacc
+```
+
+The original CUDA reference stays in `src/<bench>-cuda/`. Child names are
+case-sensitive directories, each with its own implementation and Makefile.
+Legacy flat CUDA.jl sources may still exist until their per-benchmark migration.
+Use the actual path and source-layout map recorded by agent instructions §13.1.
+Moving files is migration effort, not a new CUDA.jl translation or numerical
+result. Preserve original source hashes, author attribution, and token records.
+
+Freeze the 300-entry passing CUDA.jl baseline before new translation. As of
+this guide, 259 records trust native checks and 41 compare numerical summaries;
+`atan2` requires CUDA --fmad=false for its passing summary comparison.
+Do not describe this as 300 unconditional element-wise equivalence results.
+Selection from successful CUDA.jl ports limits conclusions about the full
+CUDA catalogue. Preserve all failed/unsupported attempts within the selected
+population and report their denominators.
+
+## 5. Work cycle: one benchmark, KA then JACC, then paper
+
+Start with representative benchmarks covering maps, reductions, shared memory,
+atomics, and multiple kernels. For each benchmark:
+
+1. Read CUDA, CUDA.jl, and `ontology/benchmarks/<bench>.yaml`. Record source
+   hashes, ontology revision, reference conditions, inputs, and protocol ID.
+2. Implement KA, verify against both references, collect the prescribed
+   five-trial timings, and record tokens/iterations and every failed attempt.
+   Save its manifest and per-variant checkpoint, including current paper state.
+3. Implement JACC for the same benchmark/configuration and record the same
+   evidence independently. If unsupported, save API/version/failure evidence,
+   tokens spent, and a precise status; continue with the other variant.
+4. Create/update `research/observations/<bench>.md`, link the result bundle to
+   ontology properties, update candidate claims, and update correctness and
+   pair progress. Assign RQ1–RQ5 and E1–E5 IDs to the evidence and update the
+   RQ answer matrix. No result may be omitted because it contradicts a hypothesis.
+5. Regenerate affected tables/figures when evidence is sufficient; otherwise
+   record the exact pending analysis and missing inputs. Update relevant paper
+   sections with supported observations or explicit TODOs.
+6. Save the combined checkpoint and advance LATEST.json before the next
+   benchmark. Both variant outcomes and paper observation state are required.
+
+After a small batch (default: five benchmark pairs, or the end of a session),
+refresh the summary figures/tables, review claims and contradictions, and revise
+results/discussion. A paper-only session must also checkpoint its progress.
+Translation, analysis, and writing can be interleaved; GPU timings remain
+serialized. Parallel workers require the user's explicit authorization.
+
+## 6. Observations, claims, and failure taxonomy
+
+Each benchmark observation must record:
+
+- Benchmark/variant/configuration IDs, `rq_ids` and `experiment_ids`, source
+  and ontology revisions, protocol version, run/log/DB paths, and timestamp.
+- Native versus summary versus array/artifact correctness, both reference
+  comparisons, conditions, raw five-trial times and retained mean, tokens,
+  iteration count, and the quality/completeness of token evidence.
+- Actual observation; proposed explanation; alternative explanations; any
+  counterexample; next experiment; and the relevant paper section/question.
+- Failed attempts and unsupported features, workaround/backend dependencies,
+  algorithm or timing-region changes, and remaining numerical limitations.
+
+Use stable claim IDs in `research/claims.jsonl`. A record includes claim text,
+`rq_ids`, `experiment_ids`, observation/evidence IDs, analysis snapshot, supporting and
+contradicting evidence, limitations, status (`hypothesis`, `supported`,
+`contradicted`, or `unresolved`), manuscript locations, and next action.
+A performance difference is an observation; attributing it to the abstraction
+requires checking compiler, configuration, library, algorithm, and timing
+confounds. Phrase causal claims only as strongly as experiments support.
+
+Retain the agent instructions' fixed B/R/N/S/P/T error taxonomy. Classify each
+failed iteration once in its primary bucket, link it to source/feature evidence,
+and record phase, symptom, root cause, repair, and outcome. Keep unsupported
+feature status and ontology relationships as additional fields, not silently
+renamed error buckets. Distinguish failure-event counts, benchmarks affected,
+failed attempts, and final failures. Include failed/deferred effort in costs.
+
+### 6.1 Per-benchmark compiler-in-the-loop analysis
+
+Follow the common definitions in agent instructions §6.2. Report separately
+for each benchmark and Julia version: candidate translation attempts (initial
+candidate included), actual compiler/build/JIT check invocations, compiler-
+feedback repair rounds, runtime and numerical repair counts, and the attempt
+reaching first compilation and first verified success. Keep model iterations
+and timing trials separate. Link every compiler diagnostic to the source
+candidate, subsequent edit, error-taxonomy bucket, tokens, and final outcome.
+A no-op Makefile target is not evidence of successful device JIT compilation.
+
+Generate per-benchmark tables and per-abstraction distributions, first-attempt
+compile/verified-success rates, and attempt/cost breakdowns by ontology features
+and failure taxonomy. Include failed/unsupported attempts and explicit unknown
+historical values; disclose denominators and accounting completeness. Preserve
+original CUDA.jl translation histories and separate later corrections. Native
+CUDA is the performance/reference baseline, not another agent-translated target.
+Do not infer attempts from commit counts or the five performance trials.
+
+### 6.2 Explain numerical confirmation in the paper
+
+For each benchmark/version, link the compiler-attempt history to the numerical
+evidence required by agent instructions §6.3 and JULIA_CORRECTNESS_CHECK.md.
+Record shared input values or hashes/generation/RNG details, sizes, precision,
+both reference identities and commands, the native-verifier algorithm or exact
+outputs/arrays/artifacts compared, checker version, acceptance rule and
+rtol/atol, checked value/element counts, observed error metrics, nonfinite/shape
+handling, and per-reference/per-trial results. Keep raw logs and configuration
+conditions traceable from the paper's snapshots.
+
+Write the methodology explaining how accuracy was confirmed and generate a
+per-benchmark evidence table. Separate trusted native checks, numerical-summary
+matches, direct array/artifact comparisons, conditional results, and unverified
+cases. Do not state that compilation or structural matching confirms numerical
+accuracy, or describe the current 300 as unconditional element-wise agreement.
+Include representative failure-to-confirmation case studies where evidence
+supports them, with remaining limitations explicit.
+
+## 7. Ontology and roofline analysis
+
+`ontology/benchmarks/<bench>.yaml` is the logical benchmark source of truth;
+indexes and similarity edges are derived. Read `ontology/README.md` and its
+applicable generation instructions before changing ontology records. Review
+inferred/automatically extracted classifications before relying on them for
+research. Preserve their provenance and confidence. Do not relabel benchmark
+features retrospectively to agree with framework rankings.
+
+Join observations by benchmark ID and ontology revision. Separate intrinsic
+workload properties (motif, precision, access pattern, synchronization needs)
+from implementation properties (actual kernels, launches, traffic, layout,
+resource usage, fusion, library selection). Record any source-to-port changes.
+
+Time measurements alone do not establish roofline positioning. For floating-
+point kernels collect work, memory traffic and its level, elapsed kernel time,
+precision and operation conventions, plus matching hardware ceilings:
+
+- Arithmetic intensity = floating-point work / bytes transferred.
+- Achieved performance = floating-point work / kernel execution time.
+- Record whether work/traffic are measured or analytically estimated.
+- Profile CUDA, CUDA.jl, KA, and JACC separately; do not assume equal traffic
+  or executed work. Preserve kernel mappings for fused/split implementations.
+- Measure kernel-level positions; aggregate multi-kernel work/bytes/time only
+  over a clearly defined region, never by averaging arithmetic intensities.
+- Use separate unprofiled timing runs for performance and profiler runs for
+  counters; record tool/version, commands, replay behavior, and permissions.
+- If counters are unavailable, mark profiling pending/unsupported and label
+  analytical estimates. Do not infer measured bottlenecks from ontology labels.
+- Use appropriate bandwidth/latency/operation throughput for integer,
+  cryptographic, atomic, or launch-dominated workloads instead of forcing
+  every benchmark onto a floating-point roofline.
+
+Candidate figures: success/feature coverage by motif, relative execution time
+by motif/size, token/iteration distributions, error taxonomy by abstraction,
+roofline positions for representative cases, and cost/performance trade-offs.
+Use scientifically appropriate plotting tools with exportable figures and
+regenerable scripts. Avoid treating ontology-similarity neighbors as independent
+observations or independent train/test samples for any predictive recommender.
+
+## 8. Fair comparisons, limitations, and performance protocol
+
+Use protocol `five_trials_last_four_v1`: five execution trials, trial 1
+excluded from the timing mean, trials 2–5 retained. Store run_count=5,
+excluded_trial=1, retained_trials=[2,3,4,5], and the protocol ID in result
+configurations/snapshots. This is the sole required timing protocol. Collect
+one complete five-run set per benchmark/model/configuration, with no additional
+measurement series. Generate runtime/performance tables and figures only from
+complete, matched five-run sets.
+
+Follow agent instructions §13: identical inputs, precision, tolerances, and
+equivalent timed regions; both CUDA and CUDA.jl references; five trials with
+trial 1 excluded from timing aggregates and mean(trial 2, trial 3, trial 4, trial 5) reported.
+Correctness is required for all trials. Record seeds, reset state, JIT/setup
+handling, device synchronization, hardware/software versions, flags, and all four
+raw retained times. Report conditional comparisons and missing/failed data.
+Four retained timings still provide limited variability evidence; do not call small
+runtime differences significant without further justified measurements. Any
+supplementary publication protocol must be specified, versioned, and applied
+symmetrically while preserving the original five-trial records.
+
+Performance tables and figures must compare **native CUDA (C++), CUDA.jl,
+KA, and JACC**. Export matched per-benchmark/configuration rows for all four
+models with all four retained trial times, mean, numerical status/evidence strength,
+and conditional flags. Define native-relative speedup as
+`t_native_cuda / t_model` and include Julia-to-Julia comparisons. Show matched
+sample sizes and omitted/unsupported counts; keep conditional configurations
+separate. Explain kernel versus end-to-end timing boundaries and exclude
+compilation/JIT from kernel execution metrics. Keep any separately measured
+compilation/startup costs available as different metrics. Never mix hardware,
+input sizes, precision, or arithmetic flags to fill a four-model row.
+
+Historical CUDA.jl token records are incomplete. Keep exact, estimated, partial,
+and unknown counts separate; unknown is null, not zero. KA/JACC follow existing
+CUDA.jl, and JACC follows KA, so their production costs are incremental and
+order-dependent. Record what code/analysis each variant could see. Do not
+present these as independent CUDA-to-abstraction costs. A separate controlled
+subset with fresh contexts, matched inputs/budgets, and balanced order can
+investigate independent translation effort without changing the production
+KA-then-JACC workflow.
+
+Keep translation, later optimization, verification repair, source migration,
+shared infrastructure, profiling/analysis, and paper-writing effort separately
+attributed. Do not charge writing tokens to a benchmark's translation or add
+historical CUDA.jl estimates to new costs without labeling the distinction.
+Measure as-translated implementations before any later tuning, retain both
+versions, and give frameworks comparable tuning budgets. Separate pure
+framework implementations from hybrids/vendor-library wrappers. One GPU vendor
+supports claims about that tested hardware, not demonstrated cross-vendor
+performance portability.
+
+## 9. Versioned paper evidence and completion criteria
+
+Raw transcripts/runs/databases remain under STATE. Keep concise observations,
+protocols, claim records, analysis scripts, and evidence manifests in the
+paper's `research/`. Each `research/snapshots/<id>/` identifies the baseline,
+source/ontology/protocol revisions, selected result rows/run IDs, package and
+hardware configuration, analysis command/code revision, and artifact paths or
+checksums. Export required result subsets for reproducibility; a local DB path
+alone is not a portable paper artifact. Mark unavailable data explicitly.
+
+Generate tables and figures from a named snapshot, and tie manuscript numbers
+to it. Update or invalidate affected claims when sources/results change. Never
+hand-edit generated counts to agree with narrative. Record any LaTeX build
+command/result and missing dependencies; unbuilt text must be labeled unbuilt.
+
+A benchmark pair's paper contribution is recorded when both variant outcomes,
+its observation and claim links (including a finding of no difference), result
+paths, and current/pending section/figure work are in the combined checkpoint.
+A publication claim is ready only when its supporting evidence and limitations
+are traceable and its results can be regenerated. Unsupported outcomes are
+valid observations, not successful translations.
+
+## 10. Combined checkpoints and restart procedure
+
+Use `research/checkpoints/checkpoint_<UTC timestamp>.md` and update
+`research/checkpoints/LATEST.json` only after the checkpoint and referenced
+records are saved. Use atomic replacement for the pointer. Keep previous
+checkpoints; distinguish `inflight` from completed milestones. A saved in-flight
+checkpoint is a valid restart record, not a declaration of completed work.
+
+Every record must include:
+
+1. Repository root, branch/HEAD, timestamp, protocol/instruction revisions or
+   hashes, STATE path, source-layout/migration map, and baseline snapshot.
+2. Current benchmark/variant/phase, source paths, per-variant checkpoint paths,
+   finished and pending work, exact next commands, blockers, and running jobs.
+3. Numerical status/evidence strength and conditions, both reference results,
+   input/acceptance/error details, raw five-trial timings/mean or unknown,
+   matched native CUDA/CUDA.jl/KA/JACC rows, token/iteration records and quality,
+   compiler-attempt/check/repair counts and histories, unsupported features,
+   and reproducible run/log/database locations.
+4. Paper files edited, RQ1–RQ5 answer status, E1–E5 evidence/missing analysis,
+   observation and claim IDs,
+   supported versus tentative explanations, ontology revision, data snapshots,
+   figure/table generation commands, citations, and manuscript build status.
+5. Separate next translation and next writing actions with dependencies;
+   section/figure/analysis backlog that must be handled before moving on.
+6. Source, paper, and documentation commits/uncommitted files; unrelated dirty
+   work to preserve; missing external artifacts and recovery instructions.
+
+On restart: read the agent entry point, correctness file, this guide, LATEST.json
+and its checkpoint; inspect live branch/HEAD/status, paths, DBs and jobs;
+reconcile newer changes; then resume the named translation and writing actions.
+If the pointer is absent/corrupt, inspect the newest complete saved checkpoints
+and git history, recover a pointer without overwriting newer work, and document
+the recovery. If no checkpoint exists, create a baseline checkpoint before
+new implementation. Never rely on remote context compaction to recover progress.
 
 
-## Instructions for KA and JACC variants
+## 11. Presentation: readable charts, common code, and combined workflow
 
-The user-authorized target is two additional implementations of the frozen
-300-benchmark CUDA.jl passing set (600 variants). The authoritative workflow
-is §13 of [AGENT_INSTRUCTIONS_CODEX_Julia.md](AGENT_INSTRUCTIONS_CODEX_Julia.md).
+The user prefers clean, compact, readable explanatory charts. Apply these
+requirements to all paper figures and persist them in future checkpoints:
 
-### Naming and progress
+- Use consistent model identities across charts and diagrams: native CUDA
+  dark gray (#333333, circle), CUDA.jl blue (#0072B2, square), KA teal (#009E73,
+  triangle), JACC orange (#D55E00, diamond). Add markers/line styles so color
+  is not the only distinction. The palette is defined in preamble.tex and
+  research/analysis/figure_style.py; publication.mplstyle supplies plot defaults.
+- Design at the actual publication size: approximately 3.35 inches for one
+  column or 7 inches for two, readable 7–9 point labels, concise units, aligned
+  panels, a shared legend where useful, and minimal grid/spine decoration.
+  Preserve the ACM class's font sizes, margins, and spacing.
+- Prefer compact distributions/ECDFs for the full population, selected paired
+  plots and small multiples by ontology motif, and focused scaling/roofline
+  panels. Avoid a 300-category bar chart, unreadable labels, 3-D decoration,
+  rainbow palettes, and unnecessary dual axes. Use appropriate logarithmic
+  axes and a clear parity/reference line for ratios; bar charts start at zero.
+- Show denominators, unsupported/missing outcomes, conditional flags, and
+  uncertainty appropriate to the evidence. Do not invent confidence intervals
+  or treat four timing samples as four independent benchmarks. Tie captions
+  to the RQ, metric, comparison set, and supported takeaway.
+- Export vector PDF/SVG with embedded readable fonts; keep source data,
+  snapshot IDs, and generating scripts. Inspect figures at publication size.
+  Add ACM Description text for accessibility. No fabricated result charts.
 
-Use one parent `src/<bench>-julia/` containing these implementation directories:
+Immediately after the introduction, introduce CUDA.jl, KA, and JACC through
+one shared computation in native CUDA, CUDA.jl, KA, and JACC. The current
+section 02 uses SAXPY (y[i] = a*x[i] + y[i]) in a two-by-two listing figure.
+Keep assumptions, input/output semantics, precision, indexing conversion,
+backend, and omitted setup/timing explicit. Preserve the same update direction
+across panels. Treat snippets as illustrative until executed/validated at
+pinned package versions; API documentation review alone is not execution.
+Keep listings in snippets/ and their layout in figures/code_comparison.tex.
 
-- `<bench>-julia-cuda.jl/`: CUDA.jl (`julia` model ID).
-- `<bench>-julia-KA/`: KernelAbstractions.jl (`julia-ka` model ID).
-- `<bench>-julia-JACC/`: JACC.jl (`julia-jacc` model ID).
+The methodology must include one combined vector diagram, currently
+figures/agent_workflow.tex, showing reference inputs and contracts; the agent;
+compiler/device-JIT evaluation; diagnostic-driven repairs; numerical checks;
+ontology annotation/provenance; attempts/tokens/failure/evidence capture;
+five-run timing and separate performance profiling; and RQ-driven analysis,
+paper updates, and persistent checkpoints. Show feedback and data flows
+explicitly, retain unsupported/failing outcomes in records, and distinguish
+the protocol diagram from proof that all stages were executed.
 
-The CUDA C++ reference remains `src/<bench>-cuda/`. Existing flat CUDA.jl
-sources remain valid during the documented transition; inspect actual paths
-and the source-layout map. Migrate per benchmark only after adapting discovery,
-execution, and relative paths, preserving source contents and provenance.
-Instruction edits alone do not move or reverify source files.
-Freeze the benchmark list and reference conditions under
-`.porting-state/portable_julia/baseline_300.{json,txt}` before translation.
+The paper directory is a separate nested git repository. Record both the
+translation repository and paper repository roots, branches, HEADs, and dirty
+files in joint checkpoints. Run git/build commands from the appropriate root;
+do not assume a source-repository commit includes manuscript/checkpoint files.
 
-This document update adds instructions; KA/JACC implementation counts have
-not yet been audited. No new KA/JACC passes are claimed here. Subsequent
-reports must show independent per-variant counts for pass, conditional pass,
-unsupported feature, missing input/dependency, build/run failure, numerical
-mismatch, reference disagreement, unverified, and not attempted. Include a
-breakdown by verification strength, with the snapshot as the denominator.
+Build from 2026-PASC-Hecbench-Julia-paper/ with `make`; the ACM PDF is
+build/main.pdf. Generated build products are ignored. Record the command,
+LaTeX/package version, page count, warnings, and visual inspection in the
+combined checkpoint. Replace draft metadata only with supplied author details
+and official publication metadata; do not fabricate DOI/ISBN/rights information.
 
-### Correctness and execution-time records
+## Active cohort evidence refresh
 
-For each variant, compare against **both CUDA and CUDA.jl**, and confirm the
-references agree under the recorded conditions. Use identical inputs, sizes,
-precision, seeds, and documented tolerances; record any remaining input or
-reference limitation. Preserve native checks, compare numerical outputs or
-artifacts when available, and label summary/native-only evidence explicitly.
-A structural stdout match alone does not establish numerical correctness.
-Keep the `atan2` build condition visible rather than promoting it to an
-unconditional pass.
-
-Use only protocol `five_trials_last_four_v1` for all four implementations:
-one complete five-run measurement set per benchmark/configuration, with run 1's
-time excluded and runs 2–5 averaged. No additional measurement series is
-required. Use only complete, matched five-run sets in performance analysis.
-
-Run each available implementation (`cuda`, `julia`, `julia-ka`, `julia-jacc`)
-five times per benchmark/configuration. Trial 1 is warm-up: retain its
-correctness result and timing, but exclude its time from the aggregate.
-Report trials 2, 3, 4, and 5 and their arithmetic mean in microseconds. Verify
-correctness in all five trials, reset state between them, reuse the process
-where possible to avoid repeated JIT, synchronize GPU timing boundaries, and
-match the CUDA execution region. Document necessary process/JIT deviations.
-Run timed trials sequentially on the same device. Record failed trials and
-missing timing as statuses/nulls; do not report valid aggregate performance
-for a failing variant.
-
-Store variant/reference/trial results in
-`.porting-state/portable_julia/verification.db`, raw timings in
-`.porting-state/portable_julia/timings.csv`, and retained-run means in a summary
-CSV. Include commands, compiler flags, package versions, GPU/backend,
-configuration IDs, reference revisions, and log paths. Existing two-model
-verification and performance tools require extension before they can produce
-these records. Preserve the original CUDA.jl verification database.
-
-### Evidence for numerical accuracy and compiler-in-the-loop attempts
-
-The paper must explain **how numerical accuracy was confirmed for every
-benchmark/version**. Follow agent instructions §§6.2–6.3: link each result to
-its source/attempt/configuration/trial, input-generation details or input hashes,
-precision, both reference commands/revisions, native checker or compared output,
-acceptance rule/rtol/atol, checked values/elements, error metrics, nonfinite and
-shape handling, raw logs/artifacts, and any conditional build requirement.
-Record native-check, numerical-summary, and array/artifact evidence separately;
-PASS text or successful compilation alone does not establish full equivalence.
-Preserve the existing 300 records' actual evidence strength and historical gaps.
-
-For CUDA.jl, KA, and JACC separately, maintain `translation_attempts.jsonl` and
-manifest counts of candidate attempts, compiler/build/JIT checks, compiler-
-feedback repair rounds, runtime/numerical repairs, and the attempt reaching
-first compilation and first verified success. Include the initial candidate,
-failed attempts, diagnostics, resulting edits, and associated tokens. Track
-original translation and later corrections independently. A no-op Julia build
-is not a successful JIT compilation check. Repeated checks on unchanged source
-and the five timing trials are not new translation candidates. Record missing
-historical counts as null with accounting provenance; native CUDA translation
-attempt counts are not applicable to this study.
-
-### Four-implementation performance analysis
-
-The comparison is **native CUDA (C++), CUDA.jl, KA, and JACC**. Produce a row
-for each matched benchmark/input/precision/configuration with all four models'
-trial 2, 3, 4, and 5 execution times, their mean, correctness status, evidence
-strength, and build conditions. Retain trial 1 and its correctness verdict,
-excluding only its timing from the mean. Define speedup versus native CUDA as
-`t_native_cuda / t_model`; include comparisons between the Julia abstractions.
-Preserve equivalent timed regions and report compile/JIT/startup/end-to-end
-metrics separately when collected. Use correctness-qualified matched sets for
-aggregates; show denominator, unsupported/missing cases, and conditional cases.
-
-### Translation consumption and unsupported features
-
-For every benchmark/framework pair, record translation tokens separately in
-`.porting-state/porting_logs/<bench>-julia-ka/` or
-`.porting-state/porting_logs/<bench>-julia-jacc/`. Include input/output/cached/
-total tokens, per-iteration records, method, sources, completeness, and
-limitations. Include failed/deferred work; preserve the original CUDA.jl costs.
-Use exact usage when available, clearly labeled estimates otherwise, and
-`null` when unknown. Summary-only estimates remain partial.
-
-Record unsupported features per benchmark and framework in the manifest and
-`.porting-state/portable_julia/unsupported_features.jsonl`. Include the required
-feature/source location, backend and package version, supporting API/source
-or failure evidence, attempted workaround, portability/performance effects,
-and tokens spent. Distinguish unsupported APIs from dependency/input failures
-and numerical bugs. Identify any CUDA-specific fallback or hybrid dependency;
-it cannot silently count as a pure portable implementation.
-
-After each batch, update this report with actual per-framework correctness
-counts, conditional passes, timing coverage, token-accounting coverage, and
-unsupported-feature benchmark lists. Link the evidence and local checkpoints.
-
-
-### Paper integration and checkpoint completion
-
-The manuscript destination is `2026-PASC-Hecbench-Julia-paper/`, with each
-section in its own TeX file. Follow [paper_writing.md](paper_writing.md).
-Complete KA then JACC per benchmark. Link each completed pair's correctness,
-five-trial performance, tokens/iterations, and failure/unsupported records to
-its ontology ID and paper observations. Update claims only to the strength of
-the available evidence; distinguish inferred resource labels from measured
-roofline data and retain conditional results.
-
-After each variant, pair, or paper batch, save both per-variant progress and a
-combined translation/paper checkpoint, then update
-`2026-PASC-Hecbench-Julia-paper/research/checkpoints/LATEST.json`. Include paper
-section edits, compiler-attempt histories/counts, numerical acceptance/evidence,
-the matched four-model timing data, evidence/figure snapshots, unresolved
-hypotheses, and exact next translation and writing actions. A verification checkpoint without paper state
-is incomplete. See agent instructions §14 for the restart record contract.
-
-
-### Research-question evidence mapping
-
-Follow RQ1–RQ5 and E1–E5 in [paper_writing.md](paper_writing.md) §3. This report
-provides RQ1/E1 numerical correctness and feature-coverage evidence; link
-compiler-attempt/failure histories to RQ2/E2, the matched native CUDA/CUDA.jl/
-KA/JACC five-run timing data to RQ3/E3, and ontology/profile comparisons to
-RQ4/E4. Feed supported results and their limits into RQ5/E5 abstraction-selection
-guidance. Decision synthesis is not a new experiment unless validation runs
-were actually performed.
-
-Tag observations, claims, and analysis snapshots with `rq_ids` and
-`experiment_ids`. Update the research/protocol.md RQ answer matrix and combined
-checkpoint with available evidence, missing analysis, answer status, and paper
-locations. Numerical pass counts alone do not answer performance, mechanism,
-or abstraction-selection questions. Keep conditional/weak evidence and
-unanswered questions explicit.
-
-
-### Paper presentation and accuracy of examples
-
-The active ACM sigconf manuscript is
-`2026-PASC-Hecbench-Julia-paper/main.tex`, with separate section files. Its
-post-introduction code panels illustrate the same SAXPY operation in native
-CUDA, CUDA.jl, KA, and JACC; illustrative excerpts are not additional verified
-benchmark results. The methodology diagram connects compiler/JIT feedback,
-numerical verification, ontology recording, cost/failure evidence, matched
-five-run performance, profiling, and persistent paper checkpoints. Follow
-paper_writing.md §11 for readable, compact charts and evidence-backed captions.
-No new measurement or correctness status is implied by manuscript conversion.
-
-## Active KA/JACC cohort status (generated checkpoint summary)
-
-At 2026-10-16T23:02Z, **20/100 benchmark pairs** have passing five-trial full-output comparisons against BOTH native CUDA and CUDA.jl; the local runner currently contains20 matchedconfigurations. Allfive trials correct, meanlastfour, serialized GPU6TeslaV100. These are named measured configurations, not claims of every originalCLI/precision/subkernel case. Source includes separate variantcommits and verification.json; paper research/data/matched_results.{json,csv} contains alltimings and checks.
-
-- Historical CUDA.jl300-pass baseline remains frozen (259native-verdict,41numericstdout); 87source-pattern flags requiresemanticreview and do not imply87confirmedfailures.
-- Variant coverage: KA20, JACC20 for current matchedcohort, fullbinary/scalaroutputchecks with pervariantCPUoracles; originalhistoricaldatabase unchanged.
-- Adaptations/subsets: atomicAggregate uses disclosedsharedmemory matching; atomicPerf onlyvalidglobal9cases with nativeinvalidsharedcases recorded; allpairs k3only; flipFP32only; bitpermute lg15only. OriginalCUDA.jl source preserved; atomicCAS reference genuinely repaired separately.
-- Runtime: full5series permodel, retainedoutliers visible (heat2dJACC,hotspotKA), nopreferredreruns. Reused verifiedreferencebundles are hash-checked and tagged.
-- Costs: pervariant source/summaryproxies partial, unknownactual counts null. Exactparent sessioncounters are mixedsharedwork, not perbenchmark attributable. Compilerchecks/repairs separatefromtimingtrials.
-- Unsupportedfeatures: no adjudicated framework-unsupportedresult in current20pairs. This doesnot establish coverageoutside these cases. Deferredreference disagreements andenvironmentfailures remain distinct.
-- Paper: realdata figures, RQ1–RQ5 results evolving; exploratoryreversecounterprofiles all4 collected; no floating-point measuredroofline yet. Resume via paper research/checkpoints/LATEST.json.
+Use `research/analysis/export_verified_study.py --source-root <translation-repo>` to regenerate matched result/configuration/hash/all-five-trial snapshots and portable compiler/token manifests. `research/data/adjudications.json` retains reviewed evidence invalidations or false alarms; no rawresult deletion. Regenerate figures from these CSVs only, then `make`. Exact sharedsession counters may exist even when pervariant attribution is unavailable: distinguish those scopes. Record namedsubkernel/precision configurations, reference corrections, algorithmadaptations, and excludedinvalidnativecases before aggregateperformance claims. Combined checkpoint tool lives at translation `tools/checkpoint_portable_study.py`; `LATEST.json` remains authoritative restart pointer.
 
 
 ### Active study resource-policy checkpoint (2026-10-16)
@@ -1285,8 +1568,3 @@ For operators with nondeterministic storage order, a source-justified bijection 
 ### Device assertions without numerical stores
 
 A source assertion benchmark whose kernels have no numerical stores is execution-only, not a numerical port. Preserve actual positive-kernel launches/completion and expected device failure in fresh isolated contexts because CUDA assertion errors poison their context. For `no_output_reason: source_device_assertion_only`, require `source_empty_kernel: false`, `source_no_observable_numerical_outputs: true`, `device_assertions_present`, `successful_assertion_kernels_checked`, `expected_device_assertion_failure_checked`, `assertion_failure_context_isolated`, and `device_completion_checked` all true; actual observed and expected device assertion status must both be 710. Retain child diagnostic logs/source bindings per trial; diagnostic failures/times lie outside the positive-kernel performance ROI. Set checked_values0, no artifacts/values, numerical agreement false. Compiler-eliminated proven assertions/loops must be disclosed with actual PTX/SASS evidence; never insert dummy numerical stores or infer unsupported device assertions from a placeholder implementation. Separate execution-only coverage from the numerical cohort and roofline analysis.
-
-
-## Named pingpong two-device study — 20 October 2026
-
-For the user-requested completion of all benchmarks, the genuine two-rank `pingpong` MPI and NCCL paths may use otherwise idle physical GPUs 5 and 6 under `/tmp/hecbench-julia-study-gpu.lock`, with the same external-use checks as allreduce/CCL. Check both device UUIDs/processes/utilization before execution and around every trial; defer when another workload occupies GPU5. Never interrupt external work. No other devices are authorized. Record actual rank/device/stream/library bindings, complete per-rank input/output/guard evidence, communication completion and five checked trials; average timings 2–5. Preserve the original warmup/roundtrip counts and label any bounded size sweep. A single-rank substitute does not verify the source. Keep two-GPU measurements separate from single-V100 and untouched-native aggregates.
