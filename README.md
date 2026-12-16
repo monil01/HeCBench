@@ -267,7 +267,28 @@ After a run, inspect:
 
 ## 5 · Ontology reports
 
-Two self-contained HTML viewers — open in any modern browser, no server needed.
+> # :warning: &nbsp; YOU **MUST DOWNLOAD** THE HTML FILES TO SEE THEM PROPERLY
+>
+> ### :arrow_down: &nbsp; **Do not click them in GitHub's web view.**
+>
+> GitHub renders large HTML files as raw text and strips the JavaScript that
+> powers the filters, graph layout and per-token evidence panels. **Clone the
+> repository** (or download the two files via the raw link **and save them
+> locally**), then open the local copy in Firefox, Chrome, Safari or Edge.
+>
+> ```bash
+> git clone https://github.com/monil01/HeCBench.git
+> cd HeCBench
+> git switch refactor_coverage_julia
+> xdg-open ontology/reports/ontology_report.html        # Linux
+> open     ontology/reports/ontology_report.html        # macOS
+> start    ontology/reports/ontology_report.html        # Windows
+> ```
+>
+> **Without the download step, the reports are unusable.**
+
+Two self-contained HTML viewers — download them (see the box above), then
+open the local file in any modern browser. No server needed.
 
 ### 5.1 · Per-field explorer
 
